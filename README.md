@@ -35,7 +35,7 @@ npm run db:up
 npm run prisma:deploy -w @repo/backend
 ```
 
-Defina `SEED_PCP_EMAIL` e `SEED_PCP_PASSWORD` em `apps/backend/.env` e crie o primeiro usuário PCP:
+O `npm install` cria `apps/backend/.env` a partir do `.env.example`, que por enquanto já traz as senhas e chaves JWT de desenvolvimento (troque antes de usar em produção). Crie o primeiro usuário PCP (`SEED_PCP_EMAIL`/`SEED_PCP_PASSWORD`):
 
 ```powershell
 npm run db:seed -w @repo/backend
