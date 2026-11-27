@@ -1,0 +1,91 @@
+### Requisições para a extensão REST Client (VS Code).
+### Ordem: login → importar → sequenciar → fila → apontar → mapa.
+### Defina pcpEmail/pcpPassword nas configurações do REST Client
+### (rest-client.environmentVariables) — nunca grave senhas aqui.
+
+@baseUrl = http://localhost:3000
+@token = {{login.response.body.access_token}}
+@machineId = {{machines.response.body.machines[0].id}}
+
+### Diagnóstico público
+GET {{baseUrl}}/connection
+
+### Login (público) — devolve { access_token }
+# @name login
+POST {{baseUrl}}/sessions
+Content-Type: application/json
+
+{
+  "email": "{{pcpEmail}}",
+  "password": "{{pcpPassword}}"
+}
+
+### Usuário logado
+GET {{baseUrl}}/me
+Authorization: Bearer {{token}}
+
+### Importar OPs (PCP) — envie o conteúdo do CSV no campo "csv".
+### Efeito: cria/atualiza OPs e máquinas. Erros por linha voltam com 422.
+POST {{baseUrl}}/production-orders/import
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "csv": "maquina;produto;programacao;lote;op;componente;dimensoes;m2;bitola;data_entrega;nec;rea;atv_anterior;pc_ciclo;t_setup;t_peca\nPO CNC Bacci Jet 798;8190 - Espelho;01/11/2026;1144;42045571;734224 - Montante;1880 x 60 x 29 mm;6,32;Ripa de 73x32mm (31,5x68);12/11/2026;56;0;56;1;00:10:00;00:01:00"
+}
+
+### Máquinas
+# @name machines
+GET {{baseUrl}}/machines
+Authorization: Bearer {{token}}
+
+### Criar máquina (PCP)
+POST {{baseUrl}}/machines
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "name": "Lixadeira 01" }
+
+### Sequenciar automaticamente (PCP) — reordena a fila da máquina
+POST {{baseUrl}}/machines/{{machineId}}/sequence
+Authorization: Bearer {{token}}
+
+### Fila da máquina (PCP ou operador da máquina)
+# @name queue
+GET {{baseUrl}}/machines/{{machineId}}/queue
+Authorization: Bearer {{token}}
+
+### Mover OP para a posição 1 (PCP)
+PATCH {{baseUrl}}/production-orders/{{queue.response.body.orders[1].id}}/position
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "position": 1 }
+
+### Apontar produção — efeito: soma ao realizado da OP
+POST {{baseUrl}}/production-orders/{{queue.response.body.orders[0].id}}/entries
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "quantity": 10 }
+
+### Mapa de Sequenciamento (PCP)
+GET {{baseUrl}}/machines/{{machineId}}/map?from=2026-11-01&to=2026-11-30
+Authorization: Bearer {{token}}
+
+### Usuários (PCP)
+GET {{baseUrl}}/users
+Authorization: Bearer {{token}}
+
+### Criar operador (PCP) — senha mínima de 8 caracteres
+POST {{baseUrl}}/users
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Operador CNC",
+  "email": "operador@fabrica.local",
+  "password": "{{operatorPassword}}",
+  "role": "OPERADOR",
+  "machine_id": "{{machineId}}"
+}

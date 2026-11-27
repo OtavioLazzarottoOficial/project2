@@ -1,0 +1,31 @@
+{
+  "name": "sequenciamento",
+  "private": true,
+  "version": "0.0.0",
+  "packageManager": "npm@12.2.1",
+  "engines": {
+    "node": ">=24.15.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:e2e": "turbo run test:e2e",
+    "db:up": "docker compose up -d --wait db",
+    "db:stop": "docker compose stop db"
+  },
+  "devDependencies": {
+    "turbo": "^2.0.0"
+  },
+  "allowScripts": {
+    "@swc/core@1.16.22": true,
+    "prisma@7.10.1": true,
+    "@prisma/engines@7.10.1": true
+  }
+}

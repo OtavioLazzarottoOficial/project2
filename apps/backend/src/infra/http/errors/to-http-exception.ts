@@ -1,0 +1,70 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  NotFoundException,
+  UnauthorizedException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import { EmailAlreadyInUseError } from '../../../domain/auth/application/errors/email-already-in-use-error.ts';
+import { InvalidCredentialsError } from '../../../domain/auth/application/errors/invalid-credentials-error.ts';
+import { UserNotFoundError } from '../../../domain/auth/application/errors/user-not-found-error.ts';
+import { InvalidUserError } from '../../../domain/auth/enterprise/errors/invalid-user-error.ts';
+import { ImportValidationError } from '../../../domain/production/application/errors/import-validation-error.ts';
+import { InvalidPeriodError } from '../../../domain/production/application/errors/invalid-period-error.ts';
+import { InvalidPositionError } from '../../../domain/production/application/errors/invalid-position-error.ts';
+import { MachineNameAlreadyInUseError } from '../../../domain/production/application/errors/machine-name-already-in-use-error.ts';
+import { MachineNotFoundError } from '../../../domain/production/application/errors/machine-not-found-error.ts';
+import { NotAllowedError } from '../../../domain/production/application/errors/not-allowed-error.ts';
+import { ProductionOrderCompletedError } from '../../../domain/production/application/errors/production-order-completed-error.ts';
+import { ProductionOrderNotFoundError } from '../../../domain/production/application/errors/production-order-not-found-error.ts';
+import { InvalidMachineError } from '../../../domain/production/enterprise/errors/invalid-machine-error.ts';
+import { InvalidProductionQuantityError } from '../../../domain/production/enterprise/errors/invalid-production-quantity-error.ts';
+
+/** Converte o erro do Either em resposta HTTP. Erro desconhecido é relançado (500). */
+export function toHttpException(error: Error): HttpException {
+  if (error instanceof ImportValidationError) {
+    return new UnprocessableEntityException({
+      statusCode: 422,
+      message: error.message,
+      errors: error.errors,
+    });
+  }
+
+  if (error instanceof InvalidCredentialsError) {
+    return new UnauthorizedException(error.message);
+  }
+
+  if (error instanceof NotAllowedError) {
+    return new ForbiddenException(error.message);
+  }
+
+  if (
+    error instanceof MachineNotFoundError ||
+    error instanceof ProductionOrderNotFoundError ||
+    error instanceof UserNotFoundError
+  ) {
+    return new NotFoundException(error.message);
+  }
+
+  if (
+    error instanceof EmailAlreadyInUseError ||
+    error instanceof MachineNameAlreadyInUseError ||
+    error instanceof ProductionOrderCompletedError
+  ) {
+    return new ConflictException(error.message);
+  }
+
+  if (
+    error instanceof InvalidUserError ||
+    error instanceof InvalidMachineError ||
+    error instanceof InvalidPositionError ||
+    error instanceof InvalidPeriodError ||
+    error instanceof InvalidProductionQuantityError
+  ) {
+    return new BadRequestException(error.message);
+  }
+
+  throw error;
+}

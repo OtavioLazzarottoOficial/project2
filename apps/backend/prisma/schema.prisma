@@ -1,0 +1,91 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/infra/database/prisma/generated"
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  PCP
+  OPERADOR
+}
+
+model User {
+  id            String    @id @db.Uuid
+  name          String
+  email         String    @unique
+  password_hash String
+  role          UserRole
+  machine_id    String?   @db.Uuid
+  active        Boolean   @default(true)
+  created_at    DateTime  @default(now()) @db.Timestamptz(3)
+  updated_at    DateTime? @db.Timestamptz(3)
+
+  machine Machine?          @relation(fields: [machine_id], references: [id])
+  entries ProductionEntry[]
+
+  @@map("users")
+}
+
+model Machine {
+  id         String    @id @db.Uuid
+  name       String    @unique
+  created_at DateTime  @default(now()) @db.Timestamptz(3)
+  updated_at DateTime? @db.Timestamptz(3)
+
+  users  User[]
+  orders ProductionOrder[]
+
+  @@map("machines")
+}
+
+/// Datas de calendário (programação/entrega) usam @db.Date, sem fuso.
+/// Tempos em segundos (Float: o ERP usa fração de segundo por peça).
+model ProductionOrder {
+  id                    String    @id @db.Uuid
+  number                String    @unique
+  machine_id            String    @db.Uuid
+  product               String
+  schedule_date         DateTime  @db.Date
+  lot                   String
+  component             String
+  length_mm             Float
+  width_mm              Float
+  thickness_mm          Float
+  informed_area_m2      Float?
+  gauge                 String?
+  due_date              DateTime  @db.Date
+  required_qty          Int
+  produced_qty          Int
+  previous_activity_qty Int
+  pieces_per_cycle      Int
+  setup_seconds         Float
+  piece_seconds         Float
+  sequence              Int
+  created_at            DateTime  @default(now()) @db.Timestamptz(3)
+  updated_at            DateTime? @db.Timestamptz(3)
+
+  machine Machine           @relation(fields: [machine_id], references: [id])
+  entries ProductionEntry[]
+
+  @@index([machine_id, due_date])
+  @@map("production_orders")
+}
+
+model ProductionEntry {
+  id         String   @id @db.Uuid
+  order_id   String   @db.Uuid
+  user_id    String   @db.Uuid
+  quantity   Int
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+
+  order ProductionOrder @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  user  User            @relation(fields: [user_id], references: [id])
+
+  @@index([order_id])
+  @@map("production_entries")
+}

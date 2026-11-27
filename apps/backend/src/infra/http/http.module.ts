@@ -1,0 +1,55 @@
+import { Module } from '@nestjs/common';
+import { AuthenticateUserUseCase } from '../../domain/auth/application/usecases/authenticate-user-usecase.ts';
+import { CreateUserUseCase } from '../../domain/auth/application/usecases/create-user-usecase.ts';
+import { FetchProfileUseCase } from '../../domain/auth/application/usecases/fetch-profile-usecase.ts';
+import { ListUsersUseCase } from '../../domain/auth/application/usecases/list-users-usecase.ts';
+import { UpdateUserUseCase } from '../../domain/auth/application/usecases/update-user-usecase.ts';
+import { CreateMachineUseCase } from '../../domain/production/application/usecases/create-machine-usecase.ts';
+import { FetchMachineQueueUseCase } from '../../domain/production/application/usecases/fetch-machine-queue-usecase.ts';
+import { FetchSequencingMapUseCase } from '../../domain/production/application/usecases/fetch-sequencing-map-usecase.ts';
+import { ImportProductionOrdersUseCase } from '../../domain/production/application/usecases/import-production-orders-usecase.ts';
+import { ListMachinesUseCase } from '../../domain/production/application/usecases/list-machines-usecase.ts';
+import { MoveProductionOrderUseCase } from '../../domain/production/application/usecases/move-production-order-usecase.ts';
+import { RegisterProductionUseCase } from '../../domain/production/application/usecases/register-production-usecase.ts';
+import { RenameMachineUseCase } from '../../domain/production/application/usecases/rename-machine-usecase.ts';
+import { SequenceMachineOrdersUseCase } from '../../domain/production/application/usecases/sequence-machine-orders-usecase.ts';
+import { CryptographyModule } from '../cryptography/cryptography.module.ts';
+import { DatabaseModule } from '../database/database.module.ts';
+import { EnvModule } from '../env/env.module.ts';
+import { AppController } from './app.controller.ts';
+import { ConnectionController } from './connection.controller.ts';
+import { HealthController } from './controllers/health.controller.ts';
+import { MachinesController } from './controllers/machines.controller.ts';
+import { ProductionOrdersController } from './controllers/production-orders.controller.ts';
+import { SessionsController } from './controllers/sessions.controller.ts';
+import { UsersController } from './controllers/users.controller.ts';
+
+@Module({
+  imports: [DatabaseModule, CryptographyModule, EnvModule],
+  controllers: [
+    ConnectionController,
+    AppController,
+    HealthController,
+    SessionsController,
+    UsersController,
+    MachinesController,
+    ProductionOrdersController,
+  ],
+  providers: [
+    AuthenticateUserUseCase,
+    FetchProfileUseCase,
+    ListUsersUseCase,
+    CreateUserUseCase,
+    UpdateUserUseCase,
+    ListMachinesUseCase,
+    CreateMachineUseCase,
+    RenameMachineUseCase,
+    FetchMachineQueueUseCase,
+    SequenceMachineOrdersUseCase,
+    MoveProductionOrderUseCase,
+    RegisterProductionUseCase,
+    ImportProductionOrdersUseCase,
+    FetchSequencingMapUseCase,
+  ],
+})
+export class HttpModule {}

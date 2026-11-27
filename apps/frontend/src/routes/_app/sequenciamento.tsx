@@ -1,0 +1,154 @@
+import { useQuery } from '@tanstack/react-query'
+import { createFileRoute, Link } from '@tanstack/react-router'
+import { FileSpreadsheetIcon, PrinterIcon, WandSparklesIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
+import { z } from 'zod'
+import { PageHeader } from '@/components/layout/page-header'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { requireRole } from '@/features/auth/require-role'
+import { MachineSelect } from '@/features/production/components/machine-select'
+import { QueueSummary } from '@/features/production/components/queue-summary'
+import { QueueTable } from '@/features/production/components/queue-table'
+import { RegisterProductionDialog } from '@/features/production/components/register-production-dialog'
+import type { QueueOrder } from '@/features/production/production-api'
+import {
+  machinesQuery,
+  queueQuery,
+  useSequenceMachine,
+} from '@/features/production/production-queries'
+import { getErrorMessage } from '@/lib/api-client'
+
+export const Route = createFileRoute('/_app/sequenciamento')({
+  validateSearch: z.object({ maquina: z.string().optional().catch(undefined) }),
+  beforeLoad: ({ context }) => requireRole(context.auth, 'PCP'),
+  staticData: { title: 'Sequenciamento' },
+  component: SequencingPage,
+})
+
+function SequencingPage() {
+  const { maquina } = Route.useSearch()
+  const navigate = Route.useNavigate()
+  const { data: machines } = useQuery(machinesQuery())
+  const machineId = maquina ?? machines?.[0]?.id
+  const queue = useQuery({ ...queueQuery(machineId ?? ''), enabled: Boolean(machineId) })
+  const sequence = useSequenceMachine()
+  const [registering, setRegistering] = useState<QueueOrder | null>(null)
+
+  // Com uma única máquina (ou nenhuma escolhida), fixa a primeira na URL.
+  useEffect(() => {
+    if (!maquina && machineId) {
+      void navigate({ search: { maquina: machineId }, replace: true })
+    }
+  }, [maquina, machineId, navigate])
+
+  function runAutoSequence() {
+    if (!machineId) {
+      return
+    }
+
+    sequence.mutate(machineId, {
+      onSuccess: ({ orders }) =>
+        toast.success(
+          `Fila resequenciada: ${orders.length} OPs por entrega, liberação e componente.`,
+        ),
+    })
+  }
+
+  const orders = queue.data?.orders ?? []
+
+  return (
+    <>
+      <PageHeader
+        title="Sequenciamento"
+        description="Ordem de execução das OPs com saldo em cada máquina. Ajuste a posição manualmente ou recalcule a sequência automática."
+        actions={
+          <>
+            <Button variant="outline" asChild>
+              <Link to="/importar">
+                <FileSpreadsheetIcon aria-hidden />
+                Importar OPs
+              </Link>
+            </Button>
+            <Button variant="outline" asChild disabled={!machineId}>
+              <Link to="/mapa" search={{ maquina: machineId }}>
+                <PrinterIcon aria-hidden />
+                Mapa
+              </Link>
+            </Button>
+            <Button
+              onClick={runAutoSequence}
+              disabled={!machineId || orders.length === 0 || sequence.isPending}
+              title="Ordena por data de entrega, depois OPs liberadas, agrupando componentes iguais para reduzir setup. Substitui a ordem manual."
+            >
+              <WandSparklesIcon aria-hidden />
+              {sequence.isPending ? 'Sequenciando…' : 'Sequenciar automaticamente'}
+            </Button>
+          </>
+        }
+      />
+
+      <MachineSelect
+        value={machineId}
+        onChange={(id) => void navigate({ search: { maquina: id } })}
+      />
+
+      {machines && machines.length === 0 && (
+        <EmptyState
+          title="Nenhuma OP importada ainda"
+          text="Importe o CSV exportado do ERP para criar as máquinas e as OPs."
+          action={
+            <Button asChild>
+              <Link to="/importar">Importar OPs</Link>
+            </Button>
+          }
+        />
+      )}
+
+      {queue.isLoading && <Skeleton className="h-64 w-full" />}
+
+      {queue.isError && (
+        <EmptyState
+          title="Não foi possível carregar a fila"
+          text={getErrorMessage(queue.error)}
+          action={<Button onClick={() => void queue.refetch()}>Tentar novamente</Button>}
+        />
+      )}
+
+      {queue.data && orders.length === 0 && (
+        <EmptyState
+          title="Fila vazia"
+          text="Todas as OPs desta máquina estão concluídas. Importe novas OPs para continuar."
+        />
+      )}
+
+      {orders.length > 0 && (
+        <>
+          <QueueSummary orders={orders} />
+          <QueueTable orders={orders} onRegister={setRegistering} />
+        </>
+      )}
+
+      <RegisterProductionDialog order={registering} onClose={() => setRegistering(null)} />
+    </>
+  )
+}
+
+function EmptyState({
+  title,
+  text,
+  action,
+}: {
+  title: string
+  text: string
+  action?: React.ReactNode
+}) {
+  return (
+    <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed p-10 text-center">
+      <p className="font-medium">{title}</p>
+      <p className="max-w-md text-sm text-muted-foreground">{text}</p>
+      {action}
+    </div>
+  )
+}
