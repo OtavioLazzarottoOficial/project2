@@ -7,7 +7,24 @@ export const productionKeys = {
   queues: ['queue'] as const,
   maps: ['map'] as const,
   map: (machineId: string, from: string, to: string) => ['map', machineId, from, to] as const,
+  dashboard: ['dashboard'] as const,
+  importedFiles: ['imported-files'] as const,
 }
+
+export const importedFilesQuery = () =>
+  queryOptions({
+    queryKey: productionKeys.importedFiles,
+    queryFn: () => productionApi.listImportedFiles(),
+    select: (data) => data.files,
+  })
+
+/** Painel do PCP; atualiza sozinho para acompanhar os apontamentos. */
+export const dashboardQuery = () =>
+  queryOptions({
+    queryKey: productionKeys.dashboard,
+    queryFn: () => productionApi.fetchDashboard(),
+    refetchInterval: 60_000,
+  })
 
 export const machinesQuery = () =>
   queryOptions({
@@ -28,7 +45,7 @@ export const mapQuery = (machineId: string, from: string, to: string) =>
     queryFn: () => productionApi.fetchMap(machineId, from, to),
   })
 
-/** Após mudar a fila ou o realizado, fila e mapa precisam ser recarregados. */
+/** Após mudar a fila ou o realizado, fila, mapa e painel precisam ser recarregados. */
 function useInvalidateProduction() {
   const queryClient = useQueryClient()
 
@@ -36,6 +53,7 @@ function useInvalidateProduction() {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: productionKeys.queues }),
       queryClient.invalidateQueries({ queryKey: productionKeys.maps }),
+      queryClient.invalidateQueries({ queryKey: productionKeys.dashboard }),
     ])
 }
 
@@ -68,15 +86,36 @@ export function useRegisterProduction() {
   })
 }
 
-export function useImportCsv() {
+export type ImportInput =
+  { kind: 'pdf'; files: File[] } | { kind: 'csv'; csv: string; fileName?: string }
+
+export function useImportOrders() {
   const queryClient = useQueryClient()
   const invalidate = useInvalidateProduction()
 
   return useMutation({
-    mutationFn: (csv: string) => productionApi.importCsv(csv),
+    mutationFn: (input: ImportInput) =>
+      input.kind === 'pdf'
+        ? productionApi.importPdf(input.files)
+        : productionApi.importCsv(input.csv, input.fileName),
     meta: { skipErrorToast: true },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: productionKeys.machines })
+      await queryClient.invalidateQueries({ queryKey: productionKeys.importedFiles })
+      await invalidate()
+    },
+  })
+}
+
+/** Exclui um arquivo importado; as OPs dele saem da fila, do mapa e do painel. */
+export function useDeleteImportedFile() {
+  const queryClient = useQueryClient()
+  const invalidate = useInvalidateProduction()
+
+  return useMutation({
+    mutationFn: (fileId: string) => productionApi.deleteImportedFile(fileId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: productionKeys.importedFiles })
       await invalidate()
     },
   })

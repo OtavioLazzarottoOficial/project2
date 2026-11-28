@@ -2,6 +2,7 @@ import {
   CalendarClockIcon,
   CogIcon,
   FileSpreadsheetIcon,
+  LayoutDashboardIcon,
   ListOrderedIcon,
   PrinterIcon,
   UsersIcon,
@@ -31,6 +32,7 @@ export const navigation: NavGroup[] = [
   {
     label: 'Produção',
     items: [
+      { title: 'Painel', to: '/painel', icon: LayoutDashboardIcon, roles: ['PCP'] },
       { title: 'Sequenciamento', to: '/sequenciamento', icon: ListOrderedIcon, roles: ['PCP'] },
       { title: 'Minha fila', to: '/fila', icon: CalendarClockIcon, roles: ['OPERADOR'] },
       { title: 'Mapa de sequenciamento', to: '/mapa', icon: PrinterIcon, roles: ['PCP'] },

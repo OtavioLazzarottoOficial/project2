@@ -3,6 +3,8 @@ import type { UseCaseError } from '../../../../core/error/use-case-error.ts';
 export interface ImportRowError {
   /** Linha do arquivo (1 = cabeçalho). */
   line: number;
+  /** Onde está a OP quando não há linha de arquivo (ex.: "mapa.pdf, pág. 2, OP 123"). */
+  source?: string;
   field: string;
   message: string;
 }

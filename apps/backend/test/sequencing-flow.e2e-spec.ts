@@ -5,11 +5,14 @@ import { hash } from 'bcryptjs';
 import request from 'supertest';
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { UsersRepository } from '../src/domain/auth/application/repositories/users-repository.ts';
+import { ImportedFilesRepository } from '../src/domain/production/application/repositories/imported-files-repository.ts';
 import { MachinesRepository } from '../src/domain/production/application/repositories/machines-repository.ts';
 import { ProductionOrdersRepository } from '../src/domain/production/application/repositories/production-orders-repository.ts';
 import { AppModule } from '../src/infra/app.module.ts';
 import { PrismaService } from '../src/infra/database/prisma/prisma.service.ts';
+import { makePdf } from './factories/make-pdf.ts';
 import { makeUser } from './factories/make-user.ts';
+import { ImportedFilesRepositoryInMemory } from './repository-in-memory/imported-files-repository-in-memory.ts';
 import { MachinesRepositoryInMemory } from './repository-in-memory/machines-repository-in-memory.ts';
 import { ProductionOrdersRepositoryInMemory } from './repository-in-memory/production-orders-repository-in-memory.ts';
 import { UsersRepositoryInMemory } from './repository-in-memory/users-repository-in-memory.ts';
@@ -24,11 +27,13 @@ describe('fluxo de sequenciamento (e2e, repositórios em memória)', () => {
   let users: UsersRepositoryInMemory;
   let machines: MachinesRepositoryInMemory;
   let orders: ProductionOrdersRepositoryInMemory;
+  let importedFiles: ImportedFilesRepositoryInMemory;
 
   beforeEach(async () => {
     users = new UsersRepositoryInMemory();
     machines = new MachinesRepositoryInMemory();
     orders = new ProductionOrdersRepositoryInMemory();
+    importedFiles = new ImportedFilesRepositoryInMemory();
 
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(PrismaService)
@@ -39,6 +44,8 @@ describe('fluxo de sequenciamento (e2e, repositórios em memória)', () => {
       .useValue(machines)
       .overrideProvider(ProductionOrdersRepository)
       .useValue(orders)
+      .overrideProvider(ImportedFilesRepository)
+      .useValue(importedFiles)
       .compile();
 
     app = module.createNestApplication();
@@ -181,6 +188,240 @@ describe('fluxo de sequenciamento (e2e, repositórios em memória)', () => {
       field: 'data_entrega',
     });
     expect(orders.items).toHaveLength(0);
+  });
+
+  describe('importação por PDF (Mapa de Sequenciamento)', () => {
+    const header = [
+      'PO CNC Bacci Artist',
+      'Data Entrega12/11/2026   QNT',
+      'Prog -   Lote   OP   Componente   Dimensoes   m2   Qtd Pendente   Atv. Anterior',
+      'Nec   Rea   Sal   PC/ Ciclo   T.Setup   T. Para 1 PC   T.',
+      'Produca',
+      'o',
+    ];
+    const mapRow = (op: string, date = '01/11/2026') => [
+      '9407 - Criado Mudo 1',
+      'Gaveta Harbor |',
+      `${date} -`,
+      `1147   ${op}   674635 - Trav. Superior   529 x 60 x 19 mm   1,90   60   60,00   60,00   0,00   60,00   1   00:05:00   00:00:10   00:10:00`,
+    ];
+
+    it('importa vários PDFs e devolve as OPs criadas', async () => {
+      const pcpToken = (await login('pcp@fabrica.test')).body.access_token;
+
+      const response = await request(app.getHttpServer())
+        .post('/production-orders/import/pdf')
+        .auth(pcpToken, { type: 'bearer' })
+        .attach(
+          'files',
+          makePdf([[...header, ...mapRow('1'), ...mapRow('2')]]),
+          'Artist.pdf',
+        )
+        .attach(
+          'files',
+          makePdf([
+            [
+              ...header.map((line) => line.replace('Artist', 'Jet 798')),
+              ...mapRow('3'),
+            ],
+          ]),
+          'Jet 798.pdf',
+        )
+        .expect(200);
+
+      expect(response.body).toEqual({
+        created: 3,
+        updated: 0,
+        machines_created: ['PO CNC Bacci Artist', 'PO CNC Bacci Jet 798'],
+        // Máquina detectada pelo conteúdo de cada PDF.
+        files: [
+          { name: 'Artist.pdf', machines: ['PO CNC Bacci Artist'], orders: 2 },
+          {
+            name: 'Jet 798.pdf',
+            machines: ['PO CNC Bacci Jet 798'],
+            orders: 1,
+          },
+        ],
+      });
+      expect(orders.items[0]).toMatchObject({
+        number: '1',
+        product: '9407 - Criado Mudo 1 Gaveta Harbor',
+        component: '674635 - Trav. Superior',
+        due_date: '2026-11-12',
+        gauge: null,
+      });
+    });
+
+    it('reimportar por PDF mantém a bitola vinda do CSV', async () => {
+      const pcpToken = (await login('pcp@fabrica.test')).body.access_token;
+      const server = app.getHttpServer();
+
+      await request(server)
+        .post('/production-orders/import')
+        .auth(pcpToken, { type: 'bearer' })
+        .send({ csv: exampleCsv })
+        .expect(200);
+
+      const pdfRow = [
+        '8190 - Espelho 2000x1015mm - Palm Gr',
+        '01/11/2026 -',
+        '1144   42045571   734224 - Montante Lat. Espelho Palm Groove   1880 x 60 x 29 mm   6,32   56   56,00   56,00   0,00   56,00   1   00:10:00   00:01:00   00:56:00',
+      ];
+
+      const response = await request(server)
+        .post('/production-orders/import/pdf')
+        .auth(pcpToken, { type: 'bearer' })
+        .attach(
+          'files',
+          makePdf([
+            [
+              ...header.map((line) => line.replace('Artist', 'Jet 798')),
+              ...pdfRow,
+            ],
+          ]),
+          'Jet 798.pdf',
+        )
+        .expect(200);
+
+      expect(response.body).toMatchObject({ created: 0, updated: 1 });
+      expect(
+        orders.items.find((order) => order.number === '42045571')?.gauge,
+      ).toBe('Ripa de 73x32mm (31,5x68)');
+    });
+
+    it('rejeita tudo com 422 indicando arquivo, página e OP', async () => {
+      const pcpToken = (await login('pcp@fabrica.test')).body.access_token;
+
+      const response = await request(app.getHttpServer())
+        .post('/production-orders/import/pdf')
+        .auth(pcpToken, { type: 'bearer' })
+        .attach(
+          'files',
+          makePdf([[...header, ...mapRow('1', '99/99/2026')]]),
+          'Artist.pdf',
+        )
+        .attach('files', Buffer.from('op;maquina\n1;CNC'), 'ops.csv')
+        .expect(422);
+
+      expect(response.body.errors).toEqual([
+        expect.objectContaining({ source: 'ops.csv', field: 'arquivo' }),
+      ]);
+
+      const invalidDate = await request(app.getHttpServer())
+        .post('/production-orders/import/pdf')
+        .auth(pcpToken, { type: 'bearer' })
+        .attach(
+          'files',
+          makePdf([[...header, ...mapRow('1', '99/99/2026')]]),
+          'Artist.pdf',
+        )
+        .expect(422);
+
+      expect(invalidDate.body.errors).toEqual([
+        expect.objectContaining({
+          source: 'Artist.pdf, pág. 1, OP 1',
+          field: 'programacao',
+        }),
+      ]);
+      expect(orders.items).toHaveLength(0);
+    });
+
+    it('400 sem arquivo', async () => {
+      const pcpToken = (await login('pcp@fabrica.test')).body.access_token;
+
+      await request(app.getHttpServer())
+        .post('/production-orders/import/pdf')
+        .auth(pcpToken, { type: 'bearer' })
+        .expect(400);
+    });
+  });
+
+  it('painel: um item por máquina com fila, semana e apontado hoje', async () => {
+    const pcpToken = (await login('pcp@fabrica.test')).body.access_token;
+    const server = app.getHttpServer();
+
+    await request(server)
+      .post('/production-orders/import')
+      .auth(pcpToken, { type: 'bearer' })
+      .send({ csv: exampleCsv })
+      .expect(200);
+
+    const response = await request(server)
+      .get('/dashboard')
+      .auth(pcpToken, { type: 'bearer' })
+      .expect(200);
+
+    expect(response.body.reference_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    // Padrão: 8,8 h por dia a 80% = 25.344 s.
+    expect(response.body.capacity).toEqual({
+      daily_hours: 8.8,
+      efficiency: 0.8,
+      daily_seconds: 25_344,
+    });
+    expect(response.body.machines[0].plan).toMatchObject({
+      workdays: expect.any(Number),
+      finish_date: expect.any(String),
+    });
+    expect(response.body.machines).toHaveLength(1);
+    expect(response.body.machines[0]).toMatchObject({
+      machine: { name: 'PO CNC Bacci Jet 798' },
+      pending: { orders: 31, balance_qty: 4054, area_m2: 216.15 },
+      next_order: { number: expect.any(String) },
+      produced_today: 0,
+      week: {
+        from: expect.any(String),
+        to: expect.any(String),
+        area_m2: expect.any(Number),
+      },
+    });
+  });
+
+  it('lista os arquivos importados e exclui um com as OPs dele', async () => {
+    const pcpToken = (await login('pcp@fabrica.test')).body.access_token;
+    const server = app.getHttpServer();
+
+    await request(server)
+      .post('/production-orders/import')
+      .auth(pcpToken, { type: 'bearer' })
+      .send({ csv: exampleCsv, file_name: 'exemplo-importacao.csv' })
+      .expect(200);
+
+    const listed = await request(server)
+      .get('/imports')
+      .auth(pcpToken, { type: 'bearer' })
+      .expect(200);
+
+    expect(listed.body.files).toEqual([
+      expect.objectContaining({
+        name: 'exemplo-importacao.csv',
+        kind: 'CSV',
+        machines: ['PO CNC Bacci Jet 798'],
+        orders: 31,
+        pending_orders: 31,
+        orders_with_production: 0,
+      }),
+    ]);
+
+    const fileId = listed.body.files[0].id;
+
+    const deleted = await request(server)
+      .delete(`/imports/${fileId}`)
+      .auth(pcpToken, { type: 'bearer' })
+      .expect(200);
+
+    expect(deleted.body).toEqual({ deleted_orders: 31 });
+    expect(orders.items).toHaveLength(0);
+
+    await request(server)
+      .get(`/machines/${machines.items[0].id.toString()}/queue`)
+      .auth(pcpToken, { type: 'bearer' })
+      .expect(200)
+      .expect((response) => expect(response.body.orders).toEqual([]));
+
+    await request(server)
+      .delete(`/imports/${fileId}`)
+      .auth(pcpToken, { type: 'bearer' })
+      .expect(404);
   });
 
   it('rotas exigem autenticação', async () => {

@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { left, right, type Either } from '../../../../core/either.ts';
+import {
+  ImportedFile,
+  type ImportedFileKind,
+} from '../../enterprise/imported-file.ts';
 import { Machine } from '../../enterprise/machine.ts';
 import { parseBrazilianDate } from '../../enterprise/object-values/calendar-date.ts';
 import { parseClockDuration } from '../../enterprise/object-values/clock-duration.ts';
@@ -12,28 +16,50 @@ import {
   ImportValidationError,
   type ImportRowError,
 } from '../errors/import-validation-error.ts';
+import { ImportedFilesRepository } from '../repositories/imported-files-repository.ts';
 import { MachinesRepository } from '../repositories/machines-repository.ts';
 import { ProductionOrdersRepository } from '../repositories/production-orders-repository.ts';
 
-/** Linha do CSV com cabeçalhos já normalizados (ver docs/csv-layout.md). */
+/**
+ * OP lida do arquivo, com colunas já normalizadas (ver docs/csv-layout.md).
+ * Vem do CSV ou do Mapa de Sequenciamento em PDF.
+ */
 export interface ImportRow {
   /** Linha do arquivo (1 = cabeçalho), usada nas mensagens de erro. */
   line: number;
+  /** Onde está a OP, para as mensagens de erro (ex.: "mapa.pdf, pág. 2, OP 123"). */
+  source?: string;
+  /** Índice do arquivo em `files` de onde veio a linha (padrão 0). */
+  file_index?: number;
   values: Record<string, string | undefined>;
+}
+
+export interface ImportFileSpec {
+  name: string;
+  kind: ImportedFileKind;
 }
 
 export interface ImportProductionOrdersUseCaseRequest {
   rows: ImportRow[];
+  /** Arquivos enviados; cada OP fica vinculada ao seu (para exclusão). */
+  files?: ImportFileSpec[];
 }
 
 export type ImportProductionOrdersUseCaseResponse = Either<
   ImportValidationError,
-  { created: number; updated: number; machines_created: string[] }
+  {
+    created: number;
+    updated: number;
+    machines_created: string[];
+    imported_files: ImportedFile[];
+  }
 >;
 
 interface ParsedRow {
   line: number;
   number: string;
+  /** false quando o arquivo não tem a coluna bitola (PDF): mantém a bitola atual. */
+  has_gauge: boolean;
   machine_name: string;
   planning: Omit<ProductionOrderPlanning, 'machine_id'>;
   produced_qty: number;
@@ -77,6 +103,7 @@ export class ImportProductionOrdersUseCase {
   constructor(
     private readonly machinesRepository: MachinesRepository,
     private readonly productionOrdersRepository: ProductionOrdersRepository,
+    private readonly importedFilesRepository: ImportedFilesRepository,
   ) {}
 
   async execute(
@@ -110,6 +137,15 @@ export class ImportProductionOrdersUseCase {
 
     const parsedRows: ParsedRow[] = [];
     const seenNumbers = new Map<string, number>();
+    const sourceByLine = new Map(
+      request.rows.map((row) => [row.line, row.source]),
+    );
+    const withSource = (list: ImportRowError[]) =>
+      list.map((error) => {
+        const source = sourceByLine.get(error.line);
+
+        return source && !error.source ? { ...error, source } : error;
+      });
 
     request.rows.forEach(({ line, values }) => {
       const parsed = this.parseRow(values, line, errors);
@@ -121,10 +157,14 @@ export class ImportProductionOrdersUseCase {
       const duplicatedAt = seenNumbers.get(parsed.number);
 
       if (duplicatedAt !== undefined) {
+        const where = sourceByLine.get(duplicatedAt);
+
         errors.push({
           line,
           field: 'op',
-          message: `A OP ${parsed.number} já aparece na linha ${duplicatedAt}.`,
+          message: where
+            ? `A OP ${parsed.number} já aparece em ${where}.`
+            : `A OP ${parsed.number} já aparece na linha ${duplicatedAt}.`,
         });
 
         return;
@@ -135,7 +175,7 @@ export class ImportProductionOrdersUseCase {
     });
 
     if (errors.length > 0) {
-      return left(new ImportValidationError(errors));
+      return left(new ImportValidationError(withSource(errors)));
     }
 
     const machinesByName = new Map<string, Machine>();
@@ -168,6 +208,31 @@ export class ImportProductionOrdersUseCase {
       newMachines.push(machineResult.value);
     }
 
+    // Um registro por arquivo enviado, com as máquinas encontradas nele.
+    const fileIndexByLine = new Map(
+      request.rows.map((row) => [row.line, row.file_index ?? 0]),
+    );
+    const specs: ImportFileSpec[] = request.files?.length
+      ? request.files
+      : [{ name: 'Importação CSV', kind: 'CSV' }];
+    const fileOf = (row: ParsedRow) =>
+      Math.min(fileIndexByLine.get(row.line) ?? 0, specs.length - 1);
+    const importedFiles = specs.map((spec, index) =>
+      ImportedFile.create({
+        name: spec.name,
+        kind: spec.kind,
+        machines: parsedRows
+          .filter((row) => fileOf(row) === index)
+          .map(
+            (row) =>
+              machinesByName.get(
+                Machine.normalizeName(row.machine_name).toLowerCase(),
+              )?.name ?? Machine.normalizeName(row.machine_name),
+          ),
+      }),
+    );
+    const usedFiles = new Set<number>();
+
     const existing = await this.productionOrdersRepository.findManyByNumbers(
       parsedRows.map((row) => row.number),
     );
@@ -191,7 +256,10 @@ export class ImportProductionOrdersUseCase {
       const current = existingByNumber.get(row.number);
 
       if (current) {
-        const result = current.updatePlanning(planning, row.produced_qty);
+        const result = current.updatePlanning(
+          row.has_gauge ? planning : { ...planning, gauge: current.gauge },
+          row.produced_qty,
+        );
 
         if (result.isLeft()) {
           errors.push({
@@ -203,6 +271,8 @@ export class ImportProductionOrdersUseCase {
           continue;
         }
 
+        current.attachToImportedFile(importedFiles[fileOf(row)].id);
+        usedFiles.add(fileOf(row));
         toSave.push(current);
         updated++;
 
@@ -213,6 +283,7 @@ export class ImportProductionOrdersUseCase {
         ...planning,
         number: row.number,
         produced_qty: row.produced_qty,
+        imported_file_id: importedFiles[fileOf(row)].id,
       });
 
       if (orderResult.isLeft()) {
@@ -225,12 +296,13 @@ export class ImportProductionOrdersUseCase {
         continue;
       }
 
+      usedFiles.add(fileOf(row));
       toSave.push(orderResult.value);
       created++;
     }
 
     if (errors.length > 0) {
-      return left(new ImportValidationError(errors));
+      return left(new ImportValidationError(withSource(errors)));
     }
 
     await this.placeNewOrdersAtQueueEnd(toSave);
@@ -239,12 +311,16 @@ export class ImportProductionOrdersUseCase {
       await this.machinesRepository.create(machine);
     }
 
+    const savedFiles = importedFiles.filter((_, index) => usedFiles.has(index));
+
+    await this.importedFilesRepository.createMany(savedFiles);
     await this.productionOrdersRepository.saveMany(toSave);
 
     return right({
       created,
       updated,
       machines_created: newMachines.map((machine) => machine.name),
+      imported_files: savedFiles,
     });
   }
 
@@ -366,6 +442,7 @@ export class ImportProductionOrdersUseCase {
     return {
       line,
       number,
+      has_gauge: 'bitola' in row,
       machine_name,
       produced_qty: produced_qty as number,
       planning: {

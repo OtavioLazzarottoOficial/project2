@@ -66,14 +66,34 @@ model ProductionOrder {
   setup_seconds         Float
   piece_seconds         Float
   sequence              Int
+  /// Arquivo (PDF/CSV) que trouxe ou atualizou a OP por último.
+  imported_file_id      String?   @db.Uuid
   created_at            DateTime  @default(now()) @db.Timestamptz(3)
   updated_at            DateTime? @db.Timestamptz(3)
 
-  machine Machine           @relation(fields: [machine_id], references: [id])
-  entries ProductionEntry[]
+  machine       Machine           @relation(fields: [machine_id], references: [id])
+  imported_file ImportedFile?     @relation(fields: [imported_file_id], references: [id], onDelete: SetNull)
+  entries       ProductionEntry[]
 
   @@index([machine_id, due_date])
+  @@index([imported_file_id])
   @@map("production_orders")
+}
+
+/// Arquivo importado. Excluí-lo apaga as OPs que pertencem a ele.
+model ImportedFile {
+  id         String   @id @db.Uuid
+  name       String
+  /// "PDF" ou "CSV".
+  kind       String
+  /// Máquinas encontradas no arquivo.
+  machines   String[]
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+
+  orders ProductionOrder[]
+
+  @@index([created_at])
+  @@map("imported_files")
 }
 
 model ProductionEntry {

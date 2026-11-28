@@ -17,6 +17,29 @@ export abstract class ProductionOrdersRepository {
     to: CalendarDate,
   ): Promise<ProductionOrder[]>;
 
+  /** OPs de todas as máquinas com entrega no período (inclui concluídas). */
+  abstract findManyByDueDate(
+    from: CalendarDate,
+    to: CalendarDate,
+  ): Promise<ProductionOrder[]>;
+
+  /** OPs com saldo de todas as máquinas, em qualquer ordem. */
+  abstract findPending(): Promise<ProductionOrder[]>;
+
+  /** Peças apontadas por máquina no intervalo [from, to), chave = machine_id. */
+  abstract sumProducedByMachineBetween(
+    from: Date,
+    to: Date,
+  ): Promise<Map<string, number>>;
+
+  /** OPs que pertencem aos arquivos importados informados. */
+  abstract findManyByImportedFiles(
+    file_ids: string[],
+  ): Promise<ProductionOrder[]>;
+
+  /** Exclui as OPs e os apontamentos delas, numa única transação. */
+  abstract deleteMany(ids: string[]): Promise<void>;
+
   /** Grava a OP e os apontamentos novos dela, atomicamente. */
   abstract save(order: ProductionOrder): Promise<void>;
 

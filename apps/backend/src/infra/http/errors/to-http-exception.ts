@@ -11,6 +11,7 @@ import { EmailAlreadyInUseError } from '../../../domain/auth/application/errors/
 import { InvalidCredentialsError } from '../../../domain/auth/application/errors/invalid-credentials-error.ts';
 import { UserNotFoundError } from '../../../domain/auth/application/errors/user-not-found-error.ts';
 import { InvalidUserError } from '../../../domain/auth/enterprise/errors/invalid-user-error.ts';
+import { ImportedFileNotFoundError } from '../../../domain/production/application/errors/imported-file-not-found-error.ts';
 import { ImportValidationError } from '../../../domain/production/application/errors/import-validation-error.ts';
 import { InvalidPeriodError } from '../../../domain/production/application/errors/invalid-period-error.ts';
 import { InvalidPositionError } from '../../../domain/production/application/errors/invalid-position-error.ts';
@@ -42,6 +43,7 @@ export function toHttpException(error: Error): HttpException {
 
   if (
     error instanceof MachineNotFoundError ||
+    error instanceof ImportedFileNotFoundError ||
     error instanceof ProductionOrderNotFoundError ||
     error instanceof UserNotFoundError
   ) {

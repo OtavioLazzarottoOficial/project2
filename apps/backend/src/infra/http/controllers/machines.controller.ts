@@ -21,6 +21,7 @@ import type { UserPayload } from '../../auth/jwt.strategy.ts';
 import { Roles } from '../../auth/roles.ts';
 import { EnvService } from '../../env/env.service.ts';
 import { toHttpException } from '../errors/to-http-exception.ts';
+import { capacityToHTTP, factoryCapacity } from '../factory-capacity.ts';
 import { todayIn } from '../factory-date.ts';
 import { ZodValidationPipe } from '../pipes/zod-validation-pipe.ts';
 import { MachinePresenter } from '../presenters/machine-presenter.ts';
@@ -121,6 +122,7 @@ export class MachinesController {
     return {
       machine: MachinePresenter.toHTTP(result.value.machine),
       reference_date: today,
+      capacity: capacityToHTTP(factoryCapacity(this.env)),
       orders: ProductionOrderPresenter.queueToHTTP(result.value.orders, today),
     };
   }

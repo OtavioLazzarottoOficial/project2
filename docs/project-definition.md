@@ -4,7 +4,7 @@
 
 Fábrica de móveis em madeira maciça (Renar). Hoje o PCP gera no ERP um **Mapa de Sequenciamento** em PDF por centro de trabalho (ex.: `PO CNC Bacci Jet 798`), agrupado por data de entrega, com tempos, quantidades e resumos por data, por lote e para a serraria. O documento é estático: não permite reordenar a fila, não recebe o realizado do chão de fábrica e não mostra o saldo em tempo real.
 
-Objetivo: um sistema web em que o PCP importa as OPs exportadas do ERP (CSV), obtém uma sequência automática por máquina, ajusta manualmente, e os operadores veem a fila da sua máquina e apontam o que produziram. O mapa (mesmo conteúdo do PDF) é gerado a partir do estado atual.
+Objetivo: um sistema web em que o PCP importa as OPs exportadas do ERP (o próprio PDF do mapa; CSV como alternativa), obtém uma sequência automática por máquina, ajusta manualmente, e os operadores veem a fila da sua máquina e apontam o que produziram. O mapa (mesmo conteúdo do PDF) é gerado a partir do estado atual.
 
 Referência: `PO CNC Bacci Jet 798 (2).pdf` (mapa de 19/11/2026, período 01/11 a 27/11/2026).
 
@@ -14,7 +14,7 @@ Referência: `PO CNC Bacci Jet 798 (2).pdf` (mapa de 19/11/2026, período 01/11 
 
 - Login com dois papéis: PCP e Operador.
 - Cadastro de máquinas (centros de trabalho) — criadas automaticamente pela importação e editáveis.
-- Importação de OPs por CSV no layout do PDF.
+- Importação de OPs pelo PDF do Mapa de Sequenciamento (um ou vários, um por máquina — ver `docs/pdf-layout.md`) ou por CSV no layout do PDF.
 - Sequenciamento automático por máquina + reordenação manual.
 - Fila do operador e apontamento de quantidade realizada.
 - Mapa de Sequenciamento na tela e para impressão, com resumos por data, por lote e para a serraria.
@@ -51,7 +51,7 @@ Referência: `PO CNC Bacci Jet 798 (2).pdf` (mapa de 19/11/2026, período 01/11 
 - **RF-001** Autenticar usuário por e-mail e senha; o token identifica papel e máquina. (CA-001)
 - **RF-002** PCP cadastra, edita e desativa usuários (nome, e-mail, senha, papel, máquina do operador). (RN-010)
 - **RF-003** PCP lista e renomeia máquinas. (RN-004)
-- **RF-004** PCP importa um CSV de OPs; o sistema valida todas as linhas, mostra os erros por linha e só grava se não houver erro. (RN-001..RN-005, CA-002, CA-003)
+- **RF-004** PCP importa os PDFs do Mapa de Sequenciamento (ou um CSV) de OPs; o sistema valida todas as OPs, mostra os erros por OP (arquivo, página e OP no PDF; linha no CSV) e só grava se não houver erro. (RN-001..RN-005, CA-002, CA-003)
 - **RF-005** PCP executa o sequenciamento automático das OPs pendentes de uma máquina. (RN-006, CA-004)
 - **RF-006** PCP reordena manualmente a fila (mover uma OP para outra posição). (RN-007, CA-005)
 - **RF-007** Operador vê a fila da sua máquina na ordem sequenciada, com status de atraso e de atividade anterior. PCP vê a fila de qualquer máquina. (RN-008, RN-009)
@@ -90,7 +90,7 @@ Referência: `PO CNC Bacci Jet 798 (2).pdf` (mapa de 19/11/2026, período 01/11 
 ## Critérios de aceitação
 
 - **CA-001** Dado usuário ativo, ao logar com senha correta recebe token; senha errada retorna 401 sem token.
-- **CA-002** Dado um CSV com as 31 linhas do PDF de referência, ao importar, 31 OPs são criadas na máquina `PO CNC Bacci Jet 798`, e o mapa mostra Nec total 4.054 e T. Produção total `1D 05:19:20`.
+- **CA-002** Dado o PDF de referência (ou um CSV com as suas 31 linhas), ao importar, 31 OPs são criadas na máquina `PO CNC Bacci Jet 798`, e o mapa mostra Nec total 4.054 e T. Produção total `1D 05:19:20`.
 - **CA-003** Dado um CSV com uma linha com Rea > Nec, ao importar, nada é gravado e o erro aponta a linha e o campo.
 - **CA-004** Dadas OPs de datas 25/11 e 12/11, após sequenciar, a de 12/11 vem antes; na mesma data, OP liberada vem antes da bloqueada; OPs do mesmo componente ficam adjacentes.
 - **CA-005** Ao mover a OP da posição 5 para a 1, a fila passa a exibi-la primeiro e as demais deslocam uma posição.
