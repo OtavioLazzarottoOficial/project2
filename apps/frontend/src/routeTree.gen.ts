@@ -17,6 +17,7 @@ import { Route as AppFilaRouteImport } from './routes/_app/fila'
 import { Route as AppImportarRouteImport } from './routes/_app/importar'
 import { Route as AppMapaRouteImport } from './routes/_app/mapa'
 import { Route as AppMaquinasRouteImport } from './routes/_app/maquinas'
+import { Route as AppPainelRouteImport } from './routes/_app/painel'
 import { Route as AppSequenciamentoRouteImport } from './routes/_app/sequenciamento'
 import { Route as AppUsuariosRouteImport } from './routes/_app/usuarios'
 
@@ -59,6 +60,11 @@ const AppMaquinasRoute = AppMaquinasRouteImport.update({
   path: '/maquinas',
   getParentRoute: () => AppRoute,
 } as any)
+const AppPainelRoute = AppPainelRouteImport.update({
+  id: '/painel',
+  path: '/painel',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSequenciamentoRoute = AppSequenciamentoRouteImport.update({
   id: '/sequenciamento',
   path: '/sequenciamento',
@@ -78,6 +84,7 @@ export interface FileRoutesByFullPath {
   '/importar': typeof AppImportarRoute
   '/mapa': typeof AppMapaRoute
   '/maquinas': typeof AppMaquinasRoute
+  '/painel': typeof AppPainelRoute
   '/sequenciamento': typeof AppSequenciamentoRoute
   '/usuarios': typeof AppUsuariosRoute
 }
@@ -88,6 +95,7 @@ export interface FileRoutesByTo {
   '/importar': typeof AppImportarRoute
   '/mapa': typeof AppMapaRoute
   '/maquinas': typeof AppMaquinasRoute
+  '/painel': typeof AppPainelRoute
   '/sequenciamento': typeof AppSequenciamentoRoute
   '/usuarios': typeof AppUsuariosRoute
   '/': typeof AppIndexRoute
@@ -101,6 +109,7 @@ export interface FileRoutesById {
   '/_app/importar': typeof AppImportarRoute
   '/_app/mapa': typeof AppMapaRoute
   '/_app/maquinas': typeof AppMaquinasRoute
+  '/_app/painel': typeof AppPainelRoute
   '/_app/sequenciamento': typeof AppSequenciamentoRoute
   '/_app/usuarios': typeof AppUsuariosRoute
   '/_app/': typeof AppIndexRoute
@@ -115,6 +124,7 @@ export interface FileRouteTypes {
     | '/importar'
     | '/mapa'
     | '/maquinas'
+    | '/painel'
     | '/sequenciamento'
     | '/usuarios'
   fileRoutesByTo: FileRoutesByTo
@@ -125,6 +135,7 @@ export interface FileRouteTypes {
     | '/importar'
     | '/mapa'
     | '/maquinas'
+    | '/painel'
     | '/sequenciamento'
     | '/usuarios'
     | '/'
@@ -137,6 +148,7 @@ export interface FileRouteTypes {
     | '/_app/importar'
     | '/_app/mapa'
     | '/_app/maquinas'
+    | '/_app/painel'
     | '/_app/sequenciamento'
     | '/_app/usuarios'
     | '/_app/'
@@ -206,6 +218,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMaquinasRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/painel': {
+      id: '/_app/painel'
+      path: '/painel'
+      fullPath: '/painel'
+      preLoaderRoute: typeof AppPainelRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/sequenciamento': {
       id: '/_app/sequenciamento'
       path: '/sequenciamento'
@@ -228,6 +247,7 @@ interface AppRouteChildren {
   AppImportarRoute: typeof AppImportarRoute
   AppMapaRoute: typeof AppMapaRoute
   AppMaquinasRoute: typeof AppMaquinasRoute
+  AppPainelRoute: typeof AppPainelRoute
   AppSequenciamentoRoute: typeof AppSequenciamentoRoute
   AppUsuariosRoute: typeof AppUsuariosRoute
   AppIndexRoute: typeof AppIndexRoute
@@ -238,6 +258,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppImportarRoute: AppImportarRoute,
   AppMapaRoute: AppMapaRoute,
   AppMaquinasRoute: AppMaquinasRoute,
+  AppPainelRoute: AppPainelRoute,
   AppSequenciamentoRoute: AppSequenciamentoRoute,
   AppUsuariosRoute: AppUsuariosRoute,
   AppIndexRoute: AppIndexRoute,

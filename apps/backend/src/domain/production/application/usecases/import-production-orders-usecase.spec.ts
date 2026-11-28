@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { makeMachine } from '../../../../../test/factories/make-machine.ts';
 import { makeProductionOrder } from '../../../../../test/factories/make-production-order.ts';
+import { ImportedFilesRepositoryInMemory } from '../../../../../test/repository-in-memory/imported-files-repository-in-memory.ts';
 import { MachinesRepositoryInMemory } from '../../../../../test/repository-in-memory/machines-repository-in-memory.ts';
 import { ProductionOrdersRepositoryInMemory } from '../../../../../test/repository-in-memory/production-orders-repository-in-memory.ts';
 import { parseCsv } from '../../../../infra/csv/parse-csv.ts';
@@ -45,19 +46,21 @@ function csvRow(overrides: Partial<Record<string, string>> = {}) {
 describe('Importar OPs (RF-004)', () => {
   let machines: MachinesRepositoryInMemory;
   let orders: ProductionOrdersRepositoryInMemory;
+  let files: ImportedFilesRepositoryInMemory;
   let sut: ImportProductionOrdersUseCase;
 
   beforeEach(() => {
     machines = new MachinesRepositoryInMemory();
     orders = new ProductionOrdersRepositoryInMemory();
-    sut = new ImportProductionOrdersUseCase(machines, orders);
+    files = new ImportedFilesRepositoryInMemory();
+    sut = new ImportProductionOrdersUseCase(machines, orders, files);
   });
 
   it('CA-002/CA-008: importa as 31 OPs do PDF e reproduz os totais do mapa', async () => {
     const result = await sut.execute({ rows: parseCsv(exampleCsv) });
 
     expect(result.isRight()).toBe(true);
-    expect(result.value).toEqual({
+    expect(result.value).toMatchObject({
       created: 31,
       updated: 0,
       machines_created: ['PO CNC Bacci Jet 798'],
@@ -188,7 +191,7 @@ describe('Importar OPs (RF-004)', () => {
     ].join('\n');
     const result = await sut.execute({ rows: parseCsv(csv) });
 
-    expect(result.value).toEqual({
+    expect(result.value).toMatchObject({
       created: 1,
       updated: 1,
       machines_created: [],

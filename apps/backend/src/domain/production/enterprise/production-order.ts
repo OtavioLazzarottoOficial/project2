@@ -38,13 +38,15 @@ export interface ProductionOrderProps extends ProductionOrderPlanning {
   number: string;
   produced_qty: number;
   sequence: number;
+  /** Último arquivo importado que trouxe ou atualizou a OP. */
+  imported_file_id: UniqueEntityID | null;
   created_at: Date;
   updated_at: Date | null;
 }
 
 type ValidatedFields = Omit<
   ProductionOrderProps,
-  'created_at' | 'updated_at' | 'machine_id'
+  'created_at' | 'updated_at' | 'machine_id' | 'imported_file_id'
 >;
 
 /** Ordem de produção de um componente para um lote, executada numa máquina. */
@@ -126,6 +128,15 @@ export class ProductionOrder extends AggregateRoot<ProductionOrderProps> {
 
   get sequence() {
     return this.props.sequence;
+  }
+
+  get imported_file_id() {
+    return this.props.imported_file_id;
+  }
+
+  /** Vincula a OP ao arquivo importado que a trouxe ou atualizou. */
+  attachToImportedFile(file_id: UniqueEntityID) {
+    this.props.imported_file_id = file_id;
   }
 
   get created_at() {
@@ -276,6 +287,7 @@ export class ProductionOrder extends AggregateRoot<ProductionOrderProps> {
       | 'produced_qty'
       | 'sequence'
       | 'informed_area_m2'
+      | 'imported_file_id'
     >,
     id?: UniqueEntityID,
   ): Either<InvalidProductionOrderError, ProductionOrder> {
@@ -289,6 +301,7 @@ export class ProductionOrder extends AggregateRoot<ProductionOrderProps> {
       informed_area_m2: props.informed_area_m2 ?? null,
       produced_qty: props.produced_qty ?? 0,
       sequence: props.sequence ?? 0,
+      imported_file_id: props.imported_file_id ?? null,
       created_at: new Date(props.created_at ?? new Date()),
       updated_at: props.updated_at ? new Date(props.updated_at) : null,
     };

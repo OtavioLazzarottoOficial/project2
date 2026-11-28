@@ -1,3 +1,4 @@
+import { formatNumber } from '@repo/shared/format'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { FileSpreadsheetIcon, PrinterIcon, WandSparklesIcon } from 'lucide-react'
@@ -8,6 +9,8 @@ import { PageHeader } from '@/components/layout/page-header'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { requireRole } from '@/features/auth/require-role'
+import { DailyPlanCards } from '@/features/production/components/daily-plan-cards'
+import { DailyPlanTable } from '@/features/production/components/daily-plan-table'
 import { MachineSelect } from '@/features/production/components/machine-select'
 import { QueueSummary } from '@/features/production/components/queue-summary'
 import { QueueTable } from '@/features/production/components/queue-table'
@@ -21,14 +24,18 @@ import {
 import { getErrorMessage } from '@/lib/api-client'
 
 export const Route = createFileRoute('/_app/sequenciamento')({
-  validateSearch: z.object({ maquina: z.string().optional().catch(undefined) }),
+  validateSearch: z.object({
+    maquina: z.string().optional().catch(undefined),
+    /** cards = um card por dia (abre modal); plano = tabela por dia (capacidade); entrega = por data de entrega (PDF). */
+    visao: z.enum(['cards', 'plano', 'entrega']).optional().catch(undefined),
+  }),
   beforeLoad: ({ context }) => requireRole(context.auth, 'PCP'),
   staticData: { title: 'Sequenciamento' },
   component: SequencingPage,
 })
 
 function SequencingPage() {
-  const { maquina } = Route.useSearch()
+  const { maquina, visao = 'cards' } = Route.useSearch()
   const navigate = Route.useNavigate()
   const { data: machines } = useQuery(machinesQuery())
   const machineId = maquina ?? machines?.[0]?.id
@@ -39,7 +46,7 @@ function SequencingPage() {
   // Com uma única máquina (ou nenhuma escolhida), fixa a primeira na URL.
   useEffect(() => {
     if (!maquina && machineId) {
-      void navigate({ search: { maquina: machineId }, replace: true })
+      void navigate({ search: (prev) => ({ ...prev, maquina: machineId }), replace: true })
     }
   }, [maquina, machineId, navigate])
 
@@ -62,7 +69,7 @@ function SequencingPage() {
     <>
       <PageHeader
         title="Sequenciamento"
-        description="Ordem de execução das OPs com saldo em cada máquina. Ajuste a posição manualmente ou recalcule a sequência automática."
+        description="Ordem de execução das OPs com saldo em cada máquina. O plano diário distribui a fila pelos dias úteis conforme a capacidade; a visão por entrega segue o mapa do ERP."
         actions={
           <>
             <Button variant="outline" asChild>
@@ -91,13 +98,13 @@ function SequencingPage() {
 
       <MachineSelect
         value={machineId}
-        onChange={(id) => void navigate({ search: { maquina: id } })}
+        onChange={(id) => void navigate({ search: (prev) => ({ ...prev, maquina: id }) })}
       />
 
       {machines && machines.length === 0 && (
         <EmptyState
           title="Nenhuma OP importada ainda"
-          text="Importe o CSV exportado do ERP para criar as máquinas e as OPs."
+          text="Importe o Mapa de Sequenciamento em PDF do ERP para criar as máquinas e as OPs."
           action={
             <Button asChild>
               <Link to="/importar">Importar OPs</Link>
@@ -123,10 +130,63 @@ function SequencingPage() {
         />
       )}
 
-      {orders.length > 0 && (
+      {queue.data && orders.length > 0 && (
         <>
           <QueueSummary orders={orders} />
-          <QueueTable orders={orders} onRegister={setRegistering} />
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <fieldset className="inline-flex rounded-lg border bg-muted p-0.5">
+              <legend className="sr-only">Visão da fila</legend>
+              {(
+                [
+                  ['cards', 'Cards por dia'],
+                  ['plano', 'Plano diário (capacidade)'],
+                  ['entrega', 'Por data de entrega (PDF)'],
+                ] as const
+              ).map(([value, label]) => (
+                <Button
+                  key={value}
+                  aria-pressed={visao === value}
+                  size="sm"
+                  variant={visao === value ? 'default' : 'ghost'}
+                  onClick={() =>
+                    void navigate({ search: (prev) => ({ ...prev, visao: value }), replace: true })
+                  }
+                >
+                  {label}
+                </Button>
+              ))}
+            </fieldset>
+            {visao !== 'entrega' && (
+              <p className="text-xs text-muted-foreground">
+                {formatNumber(queue.data.capacity.daily_hours, 1)} h por dia ×{' '}
+                {formatNumber(queue.data.capacity.efficiency * 100, 0)}% de produtividade ={' '}
+                <span className="font-medium text-foreground">
+                  {formatNumber(queue.data.capacity.daily_seconds / 3600)} h úteis
+                </span>{' '}
+                por dia, de segunda a sexta, a partir de hoje.
+              </p>
+            )}
+          </div>
+
+          {visao === 'cards' ? (
+            <DailyPlanCards
+              orders={orders}
+              referenceDate={queue.data.reference_date}
+              capacity={queue.data.capacity}
+              machineName={machines?.find((machine) => machine.id === machineId)?.name}
+              onRegister={setRegistering}
+            />
+          ) : visao === 'plano' ? (
+            <DailyPlanTable
+              orders={orders}
+              referenceDate={queue.data.reference_date}
+              capacity={queue.data.capacity}
+              onRegister={setRegistering}
+            />
+          ) : (
+            <QueueTable orders={orders} onRegister={setRegistering} />
+          )}
         </>
       )}
 

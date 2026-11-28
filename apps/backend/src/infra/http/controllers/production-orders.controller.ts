@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   HttpCode,
@@ -6,9 +7,19 @@ import {
   Param,
   Patch,
   Post,
+  UploadedFiles,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
 import z from 'zod';
-import { ImportProductionOrdersUseCase } from '../../../domain/production/application/usecases/import-production-orders-usecase.ts';
+import {
+  ImportValidationError,
+  type ImportRowError,
+} from '../../../domain/production/application/errors/import-validation-error.ts';
+import {
+  ImportProductionOrdersUseCase,
+  type ImportRow,
+} from '../../../domain/production/application/usecases/import-production-orders-usecase.ts';
 import { MoveProductionOrderUseCase } from '../../../domain/production/application/usecases/move-production-order-usecase.ts';
 import { RegisterProductionUseCase } from '../../../domain/production/application/usecases/register-production-usecase.ts';
 import { CurrentUser } from '../../auth/current-user-decorator.ts';
@@ -16,6 +27,11 @@ import type { UserPayload } from '../../auth/jwt.strategy.ts';
 import { Roles } from '../../auth/roles.ts';
 import { parseCsv } from '../../csv/parse-csv.ts';
 import { EnvService } from '../../env/env.service.ts';
+import {
+  extractPdfText,
+  UnreadablePdfError,
+} from '../../pdf/extract-pdf-text.ts';
+import { parseSequencingMap } from '../../pdf/parse-sequencing-map.ts';
 import { toHttpException } from '../errors/to-http-exception.ts';
 import { todayIn } from '../factory-date.ts';
 import { ZodValidationPipe } from '../pipes/zod-validation-pipe.ts';
@@ -24,11 +40,23 @@ import { ProductionOrderPresenter } from '../presenters/production-order-present
 const importBodySchema = z.object({
   /** Conteúdo do arquivo CSV já decodificado pelo navegador. */
   csv: z.string().min(1, 'O arquivo está vazio.'),
+  /** Nome do arquivo, para a lista de arquivos importados. */
+  file_name: z.string().trim().min(1).max(255).optional(),
 });
 
 const positionBodySchema = z.object({ position: z.number().int().min(1) });
 const entryBodySchema = z.object({ quantity: z.number().int().positive() });
 const idParamSchema = z.uuid();
+
+/** Um mapa por máquina; os PDFs do ERP têm algumas centenas de kB. */
+const MAX_PDF_FILES = 20;
+const MAX_PDF_BYTES = 10 * 1024 * 1024;
+
+/** Arquivo do multer em memória (campos usados aqui). */
+interface UploadedPdf {
+  originalname: string;
+  buffer: Buffer;
+}
 
 type ImportBody = z.infer<typeof importBodySchema>;
 type PositionBody = z.infer<typeof positionBodySchema>;
@@ -51,13 +79,117 @@ export class ProductionOrdersController {
   ) {
     const result = await this.importOrders.execute({
       rows: parseCsv(body.csv),
+      files: [{ name: body.file_name ?? 'Importação CSV', kind: 'CSV' }],
     });
 
     if (result.isLeft()) {
       throw toHttpException(result.value);
     }
 
-    return result.value;
+    const { created, updated, machines_created } = result.value;
+
+    return { created, updated, machines_created };
+  }
+
+  /**
+   * Importa um ou mais "Mapa de Sequenciamento" em PDF do ERP (um por máquina),
+   * enviados como multipart no campo `files`. Tudo ou nada (RN-003).
+   */
+  @Post('import/pdf')
+  @HttpCode(200)
+  @Roles('PCP')
+  @UseInterceptors(
+    FilesInterceptor('files', MAX_PDF_FILES, {
+      limits: { fileSize: MAX_PDF_BYTES },
+      // Navegadores enviam o nome do arquivo em UTF-8 ("Cômoda.pdf").
+      defParamCharset: 'utf8',
+    }),
+  )
+  async importPdf(@UploadedFiles() files: UploadedPdf[] | undefined) {
+    if (!files || files.length === 0) {
+      throw new BadRequestException('Envie ao menos um arquivo PDF.');
+    }
+
+    const rows: ImportRow[] = [];
+    const errors: ImportRowError[] = [];
+    const summaries: Array<{
+      name: string;
+      machines: string[];
+      orders: number;
+    }> = [];
+
+    for (const file of files) {
+      const fileName = file.originalname;
+      const fileError = (message: string) =>
+        errors.push({ line: 0, source: fileName, field: 'arquivo', message });
+
+      if (file.buffer.subarray(0, 5).toString('latin1') !== '%PDF-') {
+        fileError('O arquivo não é um PDF.');
+        continue;
+      }
+
+      let pages: string[];
+
+      try {
+        pages = await extractPdfText(file.buffer);
+      } catch (error) {
+        if (!(error instanceof UnreadablePdfError)) {
+          throw error;
+        }
+
+        fileError(error.message);
+        continue;
+      }
+
+      const parsed = parseSequencingMap(
+        pages,
+        fileName,
+        rows.length + errors.length + 1,
+      );
+
+      if (parsed.rows.length === 0 && parsed.errors.length === 0) {
+        fileError(
+          'Nenhuma OP encontrada. Envie o Mapa de Sequenciamento exportado do ERP (PDF com texto, não digitalizado).',
+        );
+        continue;
+      }
+
+      const fileIndex = summaries.length;
+
+      rows.push(
+        ...parsed.rows.map((row) => ({ ...row, file_index: fileIndex })),
+      );
+      errors.push(...parsed.errors);
+      summaries.push({
+        name: fileName,
+        // A máquina vem do próprio PDF (linha acima de "Data Entrega").
+        machines: [
+          ...new Set(
+            parsed.rows
+              .map((row) => row.values.maquina)
+              .filter((name): name is string => Boolean(name)),
+          ),
+        ],
+        orders: parsed.rows.length,
+      });
+    }
+
+    if (errors.length > 0) {
+      throw toHttpException(new ImportValidationError(errors));
+    }
+
+    const result = await this.importOrders.execute({
+      rows,
+      files: summaries.map((summary) => ({ name: summary.name, kind: 'PDF' })),
+    });
+
+    if (result.isLeft()) {
+      throw toHttpException(result.value);
+    }
+
+    const { created, updated, machines_created } = result.value;
+
+    return { created, updated, machines_created, files: summaries };
   }
 
   @Patch(':id/position')

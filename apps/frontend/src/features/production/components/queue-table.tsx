@@ -1,8 +1,7 @@
-import { formatCalendarDate, formatClock } from '@repo/shared/format'
-import { ArrowDownIcon, ArrowUpIcon, ClipboardCheckIcon } from 'lucide-react'
-import { useState } from 'react'
+import { formatCalendarDate, formatClock, formatDuration, formatNumber } from '@repo/shared/format'
+import { ClipboardCheckIcon } from 'lucide-react'
+import { Fragment } from 'react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import {
   Table,
   TableBody,
@@ -12,8 +11,11 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import { formatPieceTime } from '../format-piece-time'
+import { type DayTotals, groupDaysByWeek, groupQueueByDay } from '../group-queue-by-day'
 import type { QueueOrder } from '../production-api'
 import { useMoveOrder } from '../production-queries'
+import { PositionControls } from './position-controls'
 import { LateBadge, PreviousActivityBadge } from './status-badges'
 
 interface QueueTableProps {
@@ -21,16 +23,38 @@ interface QueueTableProps {
   onRegister: (order: QueueOrder) => void
 }
 
-const qty = (value: number) => value.toLocaleString('pt-BR')
+/** Mesmas colunas do Mapa de Sequenciamento do ERP, mais posição e ações. */
+const COLUMNS = [
+  { title: 'Posição', className: 'w-28' },
+  { title: 'Produto' },
+  { title: 'Prog - Lote' },
+  { title: 'OP' },
+  { title: 'Componente' },
+  { title: 'Dimensões' },
+  { title: 'm²', className: 'text-right' },
+  { title: 'Atv. Anterior' },
+  { title: 'Nec', className: 'text-right' },
+  { title: 'Rea', className: 'text-right' },
+  { title: 'Sal', className: 'text-right' },
+  { title: 'PC/Ciclo', className: 'text-right' },
+  { title: 'T.Setup', className: 'text-right' },
+  { title: 'T. Para 1 PC', className: 'text-right' },
+  { title: 'T. Produção', className: 'text-right' },
+  { title: 'Ações', className: 'text-right' },
+] as const
 
-/** Fila do PCP: ordem sequenciada, reordenação manual (RF-006) e apontamento. */
+const NUM = 'text-right tabular-nums'
+
+/**
+ * Fila do PCP agrupada por data de entrega como o PDF do ERP, mantendo a
+ * ordem de execução, a reordenação manual (RF-006) e o apontamento.
+ */
 export function QueueTable({ orders, onRegister }: QueueTableProps) {
   const move = useMoveOrder()
+  const weeks = groupDaysByWeek(groupQueueByDay(orders))
 
   function moveTo(order: QueueOrder, position: number) {
-    const clamped = Math.min(Math.max(position, 1), orders.length)
-
-    move.mutate({ orderId: order.id, position: clamped })
+    move.mutate({ orderId: order.id, position })
   }
 
   return (
@@ -38,108 +62,130 @@ export function QueueTable({ orders, onRegister }: QueueTableProps) {
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead className="w-28">Posição</TableHead>
-            <TableHead>Entrega</TableHead>
-            <TableHead>Produto</TableHead>
-            <TableHead>Lote</TableHead>
-            <TableHead>OP</TableHead>
-            <TableHead>Componente</TableHead>
-            <TableHead>Dimensões</TableHead>
-            <TableHead className="text-right">Nec</TableHead>
-            <TableHead className="text-right">Rea</TableHead>
-            <TableHead className="text-right">Sal</TableHead>
-            <TableHead>Atv. anterior</TableHead>
-            <TableHead className="text-right" title="Setup só conta quando o componente muda">
-              Setup
-            </TableHead>
-            <TableHead className="text-right">T. Produção</TableHead>
-            <TableHead className="text-right">Ações</TableHead>
+            {COLUMNS.map((column) => (
+              <TableHead
+                key={column.title}
+                className={cn('whitespace-nowrap', 'className' in column && column.className)}
+              >
+                {column.title}
+              </TableHead>
+            ))}
           </TableRow>
         </TableHeader>
         <TableBody>
-          {orders.map((order, index) => (
-            <TableRow
-              key={order.id}
-              className={cn(order.late && 'bg-red-50 hover:bg-red-100/70 dark:bg-red-950/30')}
-            >
-              <TableCell>
-                <div className="flex items-center gap-1">
-                  <PositionInput
-                    position={index + 1}
-                    max={orders.length}
-                    disabled={move.isPending}
-                    label={`Posição da OP ${order.number}`}
-                    onCommit={(position) => moveTo(order, position)}
-                  />
-                  <div className="flex flex-col">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-5"
-                      disabled={index === 0 || move.isPending}
-                      onClick={() => moveTo(order, index)}
-                      aria-label={`Subir OP ${order.number}`}
-                    >
-                      <ArrowUpIcon />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-5"
-                      disabled={index === orders.length - 1 || move.isPending}
-                      onClick={() => moveTo(order, index + 2)}
-                      aria-label={`Descer OP ${order.number}`}
-                    >
-                      <ArrowDownIcon />
-                    </Button>
-                  </div>
-                </div>
-              </TableCell>
-              <TableCell className="whitespace-nowrap">
-                <div className="flex flex-col gap-1">
-                  {formatCalendarDate(order.due_date)}
-                  {order.late && <LateBadge />}
-                </div>
-              </TableCell>
-              <TableCell className="max-w-48 truncate" title={order.product}>
-                {order.product}
-              </TableCell>
-              <TableCell className="whitespace-nowrap">{order.lot}</TableCell>
-              <TableCell className="font-mono text-xs">{order.number}</TableCell>
-              <TableCell className="max-w-56 truncate" title={order.component}>
-                {order.component}
-              </TableCell>
-              <TableCell className="whitespace-nowrap text-xs">{order.dimensions}</TableCell>
-              <TableCell className="text-right tabular-nums">{qty(order.required_qty)}</TableCell>
-              <TableCell className="text-right tabular-nums">{qty(order.produced_qty)}</TableCell>
-              <TableCell className="text-right font-medium tabular-nums">
-                {qty(order.balance_qty)}
-              </TableCell>
-              <TableCell>
-                <PreviousActivityBadge
-                  status={order.previous_activity_status}
-                  quantity={order.previous_activity_qty}
-                />
-              </TableCell>
-              <TableCell
-                className={cn(
-                  'text-right tabular-nums',
-                  order.effective_setup_seconds === 0 && 'text-muted-foreground',
-                )}
-                title={`Setup cadastrado: ${formatClock(order.setup_seconds)}`}
-              >
-                {formatClock(order.effective_setup_seconds)}
-              </TableCell>
-              <TableCell className="text-right tabular-nums">
-                {formatClock(order.production_seconds)}
-              </TableCell>
-              <TableCell className="text-right">
-                <Button size="sm" variant="outline" onClick={() => onRegister(order)}>
-                  <ClipboardCheckIcon aria-hidden />
-                  Apontar
-                </Button>
-              </TableCell>
-            </TableRow>
+          {weeks.map((week) => (
+            <Fragment key={`${week.start}-${week.days[0].start_index}`}>
+              {week.days.map((day) => (
+                <Fragment key={`${day.due_date}-${day.start_index}`}>
+                  <TableRow className="bg-muted/60 hover:bg-muted/60">
+                    <TableCell colSpan={COLUMNS.length} className="py-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold">
+                          Data Entrega {formatCalendarDate(day.due_date)}
+                        </span>
+                        {day.continuation && (
+                          <span
+                            className="text-xs text-muted-foreground"
+                            title="Esta data já apareceu antes na fila: a ordem manual intercalou datas de entrega."
+                          >
+                            (continuação)
+                          </span>
+                        )}
+                        {day.late && <LateBadge />}
+                        <span className="text-xs text-muted-foreground">
+                          {day.orders.length} OP(s)
+                        </span>
+                        <span className="ml-auto rounded-md border bg-background px-2 py-0.5 text-xs font-medium tabular-nums">
+                          {formatNumber(day.totals.area_m2)} m²
+                        </span>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+
+                  {day.orders.map((order, offset) => {
+                    const index = day.start_index + offset
+
+                    return (
+                      <TableRow
+                        key={order.id}
+                        className={cn(
+                          order.late && 'bg-red-50 hover:bg-red-100/70 dark:bg-red-950/30',
+                        )}
+                      >
+                        <TableCell>
+                          <PositionControls
+                            position={index + 1}
+                            total={orders.length}
+                            orderNumber={order.number}
+                            disabled={move.isPending}
+                            onMove={(position) => moveTo(order, position)}
+                          />
+                        </TableCell>
+                        <TableCell className="max-w-48 truncate" title={order.product}>
+                          {order.product}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          {formatCalendarDate(order.schedule_date)} - {order.lot}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs">{order.number}</TableCell>
+                        <TableCell className="max-w-56 truncate" title={order.component}>
+                          {order.component}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-xs">
+                          {order.dimensions}
+                        </TableCell>
+                        <TableCell className={NUM}>{formatNumber(order.area_m2)}</TableCell>
+                        <TableCell>
+                          <PreviousActivityBadge
+                            status={order.previous_activity_status}
+                            quantity={order.previous_activity_qty}
+                          />
+                        </TableCell>
+                        <TableCell className={NUM}>{formatNumber(order.required_qty)}</TableCell>
+                        <TableCell className={NUM}>{formatNumber(order.produced_qty)}</TableCell>
+                        <TableCell className={cn(NUM, 'font-medium')}>
+                          {formatNumber(order.balance_qty)}
+                        </TableCell>
+                        <TableCell className={NUM}>{order.pieces_per_cycle}</TableCell>
+                        <TableCell
+                          className={cn(
+                            NUM,
+                            order.effective_setup_seconds === 0 &&
+                              'text-muted-foreground line-through',
+                          )}
+                          title={
+                            order.effective_setup_seconds === 0
+                              ? 'Sem setup nesta posição: mesmo componente da OP anterior.'
+                              : undefined
+                          }
+                        >
+                          {formatClock(order.setup_seconds)}
+                        </TableCell>
+                        <TableCell className={NUM}>
+                          {formatPieceTime(order.piece_seconds)}
+                        </TableCell>
+                        <TableCell className={NUM}>
+                          {formatClock(order.production_seconds)}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button size="sm" variant="outline" onClick={() => onRegister(order)}>
+                            <ClipboardCheckIcon aria-hidden />
+                            Apontar
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+
+                  <TotalsRow label="Total do dia" totals={day.totals} />
+                </Fragment>
+              ))}
+              <TotalsRow
+                variant="week"
+                label={`Total da semana ${formatCalendarDate(week.start).slice(0, 5)} a ${formatCalendarDate(week.end).slice(0, 5)}${week.continuation ? ' (continuação)' : ''}`}
+                totals={week.totals}
+              />
+            </Fragment>
           ))}
         </TableBody>
       </Table>
@@ -147,52 +193,52 @@ export function QueueTable({ orders, onRegister }: QueueTableProps) {
   )
 }
 
-function PositionInput({
-  position,
-  max,
-  disabled,
+function TotalsRow({
   label,
-  onCommit,
+  totals,
+  variant = 'day',
 }: {
-  position: number
-  max: number
-  disabled: boolean
   label: string
-  onCommit: (position: number) => void
+  totals: DayTotals
+  variant?: 'day' | 'week'
 }) {
-  const [draft, setDraft] = useState<string | null>(null)
-
-  function commit() {
-    const value = Number(draft)
-
-    setDraft(null)
-
-    if (draft !== null && Number.isInteger(value) && value >= 1 && value !== position) {
-      onCommit(value)
-    }
-  }
+  const cell = cn(NUM, 'whitespace-nowrap font-semibold')
+  const week = variant === 'week'
 
   return (
-    <Input
-      type="number"
-      min={1}
-      max={max}
-      aria-label={label}
-      title="Digite a nova posição e pressione Enter"
-      className="h-8 w-16 tabular-nums"
-      disabled={disabled}
-      value={draft ?? String(position)}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') {
-          event.currentTarget.blur()
-        }
-
-        if (event.key === 'Escape') {
-          setDraft(null)
-        }
-      }}
-    />
+    <TableRow
+      className={cn(
+        week
+          ? 'border-b-4 bg-primary/10 hover:bg-primary/10'
+          : 'border-b-2 bg-muted/30 hover:bg-muted/30',
+      )}
+    >
+      <TableCell
+        colSpan={6}
+        className={cn(
+          'text-right font-semibold',
+          week ? 'text-sm' : 'text-xs text-muted-foreground',
+        )}
+      >
+        {label}
+      </TableCell>
+      <TableCell className={cell}>{formatNumber(totals.area_m2)}</TableCell>
+      <TableCell className={cn(cell, 'text-left')}>
+        {formatNumber(totals.previous_activity_qty)}
+      </TableCell>
+      <TableCell className={cell}>{formatNumber(totals.required_qty)}</TableCell>
+      <TableCell className={cell}>{formatNumber(totals.produced_qty)}</TableCell>
+      <TableCell className={cell}>{formatNumber(totals.balance_qty)}</TableCell>
+      <TableCell className={cell}>{totals.pieces_per_cycle}</TableCell>
+      <TableCell
+        className={cell}
+        title={`Setup efetivo na sequência: ${formatDuration(totals.effective_setup_seconds)}`}
+      >
+        {formatDuration(totals.setup_seconds)}
+      </TableCell>
+      <TableCell className={cell}>{formatDuration(totals.piece_seconds)}</TableCell>
+      <TableCell className={cell}>{formatDuration(totals.production_seconds)}</TableCell>
+      <TableCell />
+    </TableRow>
   )
 }

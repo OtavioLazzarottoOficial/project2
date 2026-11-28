@@ -1,9 +1,11 @@
 import { Module } from '@nestjs/common';
 import { UsersRepository } from '../../domain/auth/application/repositories/users-repository.ts';
+import { ImportedFilesRepository } from '../../domain/production/application/repositories/imported-files-repository.ts';
 import { MachinesRepository } from '../../domain/production/application/repositories/machines-repository.ts';
 import { ProductionOrdersRepository } from '../../domain/production/application/repositories/production-orders-repository.ts';
 import { EnvModule } from '../env/env.module.ts';
 import { PrismaService } from './prisma/prisma.service.ts';
+import { PrismaImportedFilesRepository } from './prisma/repositories/prisma-imported-files-repository.ts';
 import { PrismaMachinesRepository } from './prisma/repositories/prisma-machines-repository.ts';
 import { PrismaProductionOrdersRepository } from './prisma/repositories/prisma-production-orders-repository.ts';
 import { PrismaUsersRepository } from './prisma/repositories/prisma-users-repository.ts';
@@ -18,12 +20,17 @@ import { PrismaUsersRepository } from './prisma/repositories/prisma-users-reposi
       provide: ProductionOrdersRepository,
       useClass: PrismaProductionOrdersRepository,
     },
+    {
+      provide: ImportedFilesRepository,
+      useClass: PrismaImportedFilesRepository,
+    },
   ],
   exports: [
     PrismaService,
     UsersRepository,
     MachinesRepository,
     ProductionOrdersRepository,
+    ImportedFilesRepository,
   ],
 })
 export class DatabaseModule {}

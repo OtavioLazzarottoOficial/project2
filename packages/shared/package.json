@@ -15,6 +15,14 @@
     "./format": {
       "types": "./dist/format.d.ts",
       "import": "./dist/format.js"
+    },
+    "./plan": {
+      "types": "./dist/plan.d.ts",
+      "import": "./dist/plan.js"
+    },
+    "./week": {
+      "types": "./dist/week.d.ts",
+      "import": "./dist/week.js"
     }
   },
   "scripts": {

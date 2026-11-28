@@ -53,6 +53,76 @@ export class PrismaProductionOrdersRepository implements ProductionOrdersReposit
     return raws.map((raw) => PrismaProductionOrderMapper.toDomain(raw));
   }
 
+  async findManyByDueDate(
+    from: CalendarDate,
+    to: CalendarDate,
+  ): Promise<ProductionOrder[]> {
+    const raws = await this.prisma.productionOrder.findMany({
+      where: {
+        due_date: {
+          gte: calendarDateToPrisma(from),
+          lte: calendarDateToPrisma(to),
+        },
+      },
+    });
+
+    return raws.map((raw) => PrismaProductionOrderMapper.toDomain(raw));
+  }
+
+  async findPending(): Promise<ProductionOrder[]> {
+    const raws = await this.prisma.productionOrder.findMany({
+      where: {
+        produced_qty: { lt: this.prisma.productionOrder.fields.required_qty },
+      },
+    });
+
+    return raws.map((raw) => PrismaProductionOrderMapper.toDomain(raw));
+  }
+
+  async sumProducedByMachineBetween(
+    from: Date,
+    to: Date,
+  ): Promise<Map<string, number>> {
+    const entries = await this.prisma.productionEntry.findMany({
+      where: { created_at: { gte: from, lt: to } },
+      select: { quantity: true, order: { select: { machine_id: true } } },
+    });
+    const totals = new Map<string, number>();
+
+    for (const entry of entries) {
+      const machineId = entry.order.machine_id;
+
+      totals.set(machineId, (totals.get(machineId) ?? 0) + entry.quantity);
+    }
+
+    return totals;
+  }
+
+  async findManyByImportedFiles(
+    file_ids: string[],
+  ): Promise<ProductionOrder[]> {
+    if (file_ids.length === 0) {
+      return [];
+    }
+
+    const raws = await this.prisma.productionOrder.findMany({
+      where: { imported_file_id: { in: file_ids } },
+    });
+
+    return raws.map((raw) => PrismaProductionOrderMapper.toDomain(raw));
+  }
+
+  async deleteMany(ids: string[]): Promise<void> {
+    if (ids.length === 0) {
+      return;
+    }
+
+    // Os apontamentos são apagados em cascata (onDelete: Cascade).
+    await this.prisma.productionOrder.deleteMany({
+      where: { id: { in: ids } },
+    });
+  }
+
   async save(order: ProductionOrder): Promise<void> {
     const data = PrismaProductionOrderMapper.toPrisma(order);
     const entries = order

@@ -33,6 +33,61 @@ export class ProductionOrdersRepositoryInMemory implements ProductionOrdersRepos
     );
   }
 
+  async findManyByDueDate(
+    from: string,
+    to: string,
+  ): Promise<ProductionOrder[]> {
+    return this.items.filter(
+      (item) => item.due_date >= from && item.due_date <= to,
+    );
+  }
+
+  async findPending(): Promise<ProductionOrder[]> {
+    return this.items.filter((item) => !item.is_completed);
+  }
+
+  async sumProducedByMachineBetween(
+    from: Date,
+    to: Date,
+  ): Promise<Map<string, number>> {
+    const totals = new Map<string, number>();
+
+    for (const entry of this.entries) {
+      if (entry.created_at < from || entry.created_at >= to) {
+        continue;
+      }
+
+      const order = this.items.find((item) => item.id.equals(entry.order_id));
+
+      if (!order) {
+        continue;
+      }
+
+      const machineId = order.machine_id.toString();
+
+      totals.set(machineId, (totals.get(machineId) ?? 0) + entry.quantity);
+    }
+
+    return totals;
+  }
+
+  async findManyByImportedFiles(
+    file_ids: string[],
+  ): Promise<ProductionOrder[]> {
+    return this.items.filter(
+      (item) =>
+        item.imported_file_id !== null &&
+        file_ids.includes(item.imported_file_id.toString()),
+    );
+  }
+
+  async deleteMany(ids: string[]): Promise<void> {
+    this.items = this.items.filter((item) => !ids.includes(item.id.toString()));
+    this.entries = this.entries.filter(
+      (entry) => !ids.includes(entry.order_id.toString()),
+    );
+  }
+
   async save(order: ProductionOrder): Promise<void> {
     this.upsert(order);
     this.entries.push(...order.pullNewEntries());

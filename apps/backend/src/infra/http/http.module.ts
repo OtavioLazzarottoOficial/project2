@@ -5,9 +5,12 @@ import { FetchProfileUseCase } from '../../domain/auth/application/usecases/fetc
 import { ListUsersUseCase } from '../../domain/auth/application/usecases/list-users-usecase.ts';
 import { UpdateUserUseCase } from '../../domain/auth/application/usecases/update-user-usecase.ts';
 import { CreateMachineUseCase } from '../../domain/production/application/usecases/create-machine-usecase.ts';
+import { DeleteImportedFileUseCase } from '../../domain/production/application/usecases/delete-imported-file-usecase.ts';
 import { FetchMachineQueueUseCase } from '../../domain/production/application/usecases/fetch-machine-queue-usecase.ts';
+import { FetchProductionDashboardUseCase } from '../../domain/production/application/usecases/fetch-production-dashboard-usecase.ts';
 import { FetchSequencingMapUseCase } from '../../domain/production/application/usecases/fetch-sequencing-map-usecase.ts';
 import { ImportProductionOrdersUseCase } from '../../domain/production/application/usecases/import-production-orders-usecase.ts';
+import { ListImportedFilesUseCase } from '../../domain/production/application/usecases/list-imported-files-usecase.ts';
 import { ListMachinesUseCase } from '../../domain/production/application/usecases/list-machines-usecase.ts';
 import { MoveProductionOrderUseCase } from '../../domain/production/application/usecases/move-production-order-usecase.ts';
 import { RegisterProductionUseCase } from '../../domain/production/application/usecases/register-production-usecase.ts';
@@ -18,7 +21,9 @@ import { DatabaseModule } from '../database/database.module.ts';
 import { EnvModule } from '../env/env.module.ts';
 import { AppController } from './app.controller.ts';
 import { ConnectionController } from './connection.controller.ts';
+import { DashboardController } from './controllers/dashboard.controller.ts';
 import { HealthController } from './controllers/health.controller.ts';
+import { ImportedFilesController } from './controllers/imported-files.controller.ts';
 import { MachinesController } from './controllers/machines.controller.ts';
 import { ProductionOrdersController } from './controllers/production-orders.controller.ts';
 import { SessionsController } from './controllers/sessions.controller.ts';
@@ -34,6 +39,8 @@ import { UsersController } from './controllers/users.controller.ts';
     UsersController,
     MachinesController,
     ProductionOrdersController,
+    DashboardController,
+    ImportedFilesController,
   ],
   providers: [
     AuthenticateUserUseCase,
@@ -50,6 +57,9 @@ import { UsersController } from './controllers/users.controller.ts';
     RegisterProductionUseCase,
     ImportProductionOrdersUseCase,
     FetchSequencingMapUseCase,
+    FetchProductionDashboardUseCase,
+    ListImportedFilesUseCase,
+    DeleteImportedFileUseCase,
   ],
 })
 export class HttpModule {}

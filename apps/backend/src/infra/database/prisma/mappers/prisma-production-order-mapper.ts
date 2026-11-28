@@ -43,6 +43,9 @@ export class PrismaProductionOrderMapper {
         setup_seconds: raw.setup_seconds,
         piece_seconds: raw.piece_seconds,
         sequence: raw.sequence,
+        imported_file_id: raw.imported_file_id
+          ? new UniqueEntityID(raw.imported_file_id)
+          : null,
         created_at: raw.created_at,
         updated_at: raw.updated_at,
       },
@@ -78,6 +81,7 @@ export class PrismaProductionOrderMapper {
       setup_seconds: order.setup_seconds,
       piece_seconds: order.piece_seconds,
       sequence: order.sequence,
+      imported_file_id: order.imported_file_id?.toString() ?? null,
       created_at: order.created_at,
       updated_at: order.updated_at,
     };

@@ -1,21 +1,11 @@
 import { formatCalendarDate, formatClock, formatDuration, formatNumber } from '@repo/shared/format'
 import { cn } from '@/lib/utils'
+import { formatPieceTime } from '../format-piece-time'
 import type { GroupTotals, PreviousActivityStatus, SequencingMap } from '../production-api'
 
 const HEAD = 'bg-[#4f7a73] px-1.5 py-1 text-center font-semibold text-white'
 const CELL = 'border border-black/15 px-1.5 py-0.5 dark:border-white/15'
 const NUM = cn(CELL, 'text-right tabular-nums')
-
-/** Tempo por peça pode ter fração (ex.: 19,5 s), que o ERP exibe arredondada. */
-function formatPieceTime(seconds: number) {
-  if (Number.isInteger(seconds)) {
-    return formatClock(seconds)
-  }
-
-  const fraction = (seconds % 1).toFixed(1).slice(1).replace('.', ',')
-
-  return `${formatClock(Math.floor(seconds))}${fraction}`
-}
 
 const LATE_ROW = 'bg-red-700 text-white dark:bg-red-900'
 
