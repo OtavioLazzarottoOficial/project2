@@ -1,5 +1,6 @@
 import {
   CalendarClockIcon,
+  CalendarCheck2Icon,
   CogIcon,
   FileSpreadsheetIcon,
   LayoutDashboardIcon,
@@ -35,6 +36,7 @@ export const navigation: NavGroup[] = [
       { title: 'Painel', to: '/painel', icon: LayoutDashboardIcon, roles: ['PCP'] },
       { title: 'Sequenciamento', to: '/sequenciamento', icon: ListOrderedIcon, roles: ['PCP'] },
       { title: 'Minha fila', to: '/fila', icon: CalendarClockIcon, roles: ['OPERADOR'] },
+      { title: 'Conferência de lotes', to: '/lotes', icon: CalendarCheck2Icon, roles: ['PCP'] },
       { title: 'Mapa de sequenciamento', to: '/mapa', icon: PrinterIcon, roles: ['PCP'] },
       { title: 'Importar OPs', to: '/importar', icon: FileSpreadsheetIcon, roles: ['PCP'] },
     ],

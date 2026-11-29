@@ -1,10 +1,15 @@
-import { firstWorkdayFrom, nextWorkday } from './week.ts';
+import { addDays, firstWorkdayFrom, isWorkday, nextWorkday } from './week.ts';
 
 /**
  * Plano diário por capacidade: distribui a fila, na ordem de execução, pelos
  * dias úteis (segunda a sexta) a partir de uma data. Cada dia tem
  * `horas × eficiência` de trabalho; o setup acontece inteiro no dia em que a
  * OP começa e a OP que não cabe continua no dia seguinte com o restante das peças.
+ *
+ * Com `due_date`, a OP é planejada para o dia da entrega (como no Mapa de
+ * Sequenciamento do ERP) e só é adiantada para os dias anteriores quando a
+ * carga não cabe no dia; dias sem entrega ficam livres. Sem `due_date`, a fila
+ * é feita o quanto antes.
  */
 
 export interface Capacity {
@@ -25,6 +30,8 @@ export interface PlanItem {
   setup_seconds: number;
   piece_seconds: number;
   balance_qty: number;
+  /** Data de entrega ("aaaa-mm-dd"): planeja a OP o mais perto dela possível. */
+  due_date?: string;
 }
 
 export interface PlanSlice {
@@ -51,6 +58,92 @@ export interface ProductionPlan {
   finish_by_id: Map<string, string>;
 }
 
+/** Último dia útil até a data (entrega no sábado ou domingo → sexta). */
+function lastWorkdayUntil(isoDate: string): string {
+  let date = isoDate;
+
+  while (!isWorkday(date)) {
+    date = addDays(date, -1);
+  }
+
+  return date;
+}
+
+function previousWorkday(isoDate: string): string {
+  return lastWorkdayUntil(addDays(isoDate, -1));
+}
+
+/** Dia em que a OP deveria sair: o último dia útil até a entrega (nunca antes de `start`). */
+function targetDay(item: PlanItem, start: string) {
+  if (!item.due_date) return start;
+
+  const due = lastWorkdayUntil(item.due_date);
+
+  return due < start ? start : due;
+}
+
+/**
+ * Com datas de entrega, o dia manda: as OPs ficam na ordem do dia de entrega e
+ * a ordem da fila vale dentro do mesmo dia. Sem datas, vale a fila.
+ */
+function orderByTarget(items: PlanItem[], start: string) {
+  if (!items.some((item) => item.due_date)) return items;
+
+  return items
+    .map((item, index) => ({ item, index, target: targetDay(item, start) }))
+    .sort((a, b) => a.target.localeCompare(b.target) || a.index - b.index)
+    .map(({ item }) => item);
+}
+
+/**
+ * Dia mais cedo em que cada OP precisa começar para que a fila termine cada
+ * OP até a entrega: percorre a fila de trás para frente, enchendo os dias a
+ * partir do dia da entrega. Se nem começando hoje dá tempo, a OP (e as de
+ * antes dela na fila) começam no primeiro dia.
+ */
+function releaseDays(items: PlanItem[], start: string, capacity: number) {
+  const release = new Map<PlanItem, string>();
+  let cursor: string | null = null;
+  let free = capacity;
+
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index];
+
+    if (!item.due_date || item.balance_qty <= 0) continue;
+
+    const target = targetDay(item, start);
+
+    if (cursor === null || target < cursor) {
+      cursor = target;
+      free = capacity;
+    }
+
+    let work =
+      Math.max(0, item.setup_seconds) +
+      Math.max(0, item.balance_qty) * Math.max(0, item.piece_seconds);
+
+    while (work > free && cursor > start) {
+      work -= free;
+      cursor = previousWorkday(cursor);
+      free = capacity;
+    }
+
+    if (work > free) {
+      // Não cabe nem começando no primeiro dia: daqui para trás, o quanto antes.
+      for (let earlier = index; earlier >= 0; earlier--) {
+        release.set(items[earlier], start);
+      }
+
+      break;
+    }
+
+    free -= work;
+    release.set(item, cursor);
+  }
+
+  return release;
+}
+
 export function planProduction(
   items: PlanItem[],
   options: { start_date: string; capacity_seconds: number },
@@ -58,8 +151,11 @@ export function planProduction(
   const capacity = Math.max(1, options.capacity_seconds);
   const days: PlanDay[] = [];
   const finish_by_id = new Map<string, string>();
+  const start = firstWorkdayFrom(options.start_date);
+  const ordered = orderByTarget(items, start);
+  const release = releaseDays(ordered, start, capacity);
   let day: PlanDay = {
-    date: firstWorkdayFrom(options.start_date),
+    date: start,
     capacity_seconds: capacity,
     used_seconds: 0,
     slices: [],
@@ -78,13 +174,20 @@ export function planProduction(
     days.push(day);
   };
 
-  for (const item of items) {
+  for (const item of ordered) {
     let quantity = Math.max(0, item.balance_qty);
     let setup = Math.max(0, item.setup_seconds);
     let started = false;
 
     if (quantity === 0) {
       continue;
+    }
+
+    // Planejada pela entrega: os dias antes de começar ficam livres.
+    const releaseDay = release.get(item);
+
+    while (releaseDay && day.date < releaseDay) {
+      advance();
     }
 
     // O setup não é dividido: se não cabe no que sobra do dia, começa amanhã.

@@ -28,6 +28,8 @@ export const Route = createFileRoute('/_app/sequenciamento')({
     maquina: z.string().optional().catch(undefined),
     /** cards = um card por dia (abre modal); plano = tabela por dia (capacidade); entrega = por data de entrega (PDF). */
     visao: z.enum(['cards', 'plano', 'entrega']).optional().catch(undefined),
+    /** entrega = cada OP no dia da entrega, como o PDF (padrão); cheio = enche cada dia, o quanto antes. */
+    distribuicao: z.enum(['entrega', 'cheio']).optional().catch(undefined),
   }),
   beforeLoad: ({ context }) => requireRole(context.auth, 'PCP'),
   staticData: { title: 'Sequenciamento' },
@@ -35,7 +37,7 @@ export const Route = createFileRoute('/_app/sequenciamento')({
 })
 
 function SequencingPage() {
-  const { maquina, visao = 'cards' } = Route.useSearch()
+  const { maquina, visao = 'cards', distribuicao = 'entrega' } = Route.useSearch()
   const navigate = Route.useNavigate()
   const { data: machines } = useQuery(machinesQuery())
   const machineId = maquina ?? machines?.[0]?.id
@@ -158,6 +160,40 @@ function SequencingPage() {
               ))}
             </fieldset>
             {visao !== 'entrega' && (
+              <fieldset className="inline-flex rounded-lg border bg-muted p-0.5">
+                <legend className="sr-only">Distribuição do plano</legend>
+                {(
+                  [
+                    ['entrega', 'No dia da entrega (PDF)'],
+                    ['cheio', 'Dias cheios'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <Button
+                    key={value}
+                    aria-pressed={distribuicao === value}
+                    size="sm"
+                    variant={distribuicao === value ? 'default' : 'ghost'}
+                    title={
+                      value === 'entrega'
+                        ? 'Cada OP no dia da entrega, como o Mapa de Sequenciamento do ERP; só adianta o que não cabe no dia.'
+                        : 'Enche cada dia o quanto antes (dias inteiros de trabalho e dias livres no fim), para comparar com o PDF.'
+                    }
+                    onClick={() =>
+                      void navigate({
+                        search: (prev) => ({
+                          ...prev,
+                          distribuicao: value === 'entrega' ? undefined : value,
+                        }),
+                        replace: true,
+                      })
+                    }
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </fieldset>
+            )}
+            {visao !== 'entrega' && (
               <p className="text-xs text-muted-foreground">
                 {formatNumber(queue.data.capacity.daily_hours, 1)} h por dia ×{' '}
                 {formatNumber(queue.data.capacity.efficiency * 100, 0)}% de produtividade ={' '}
@@ -174,6 +210,7 @@ function SequencingPage() {
               orders={orders}
               referenceDate={queue.data.reference_date}
               capacity={queue.data.capacity}
+              mode={distribuicao}
               machineName={machines?.find((machine) => machine.id === machineId)?.name}
               onRegister={setRegistering}
             />
@@ -182,6 +219,7 @@ function SequencingPage() {
               orders={orders}
               referenceDate={queue.data.reference_date}
               capacity={queue.data.capacity}
+              mode={distribuicao}
               onRegister={setRegistering}
             />
           ) : (

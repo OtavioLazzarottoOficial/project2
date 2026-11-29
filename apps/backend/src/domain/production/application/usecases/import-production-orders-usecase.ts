@@ -57,12 +57,65 @@ export type ImportProductionOrdersUseCaseResponse = Either<
 
 interface ParsedRow {
   line: number;
+  /** Número gravado: o da OP, ou "OP-2", "OP-3"… nas passagens seguintes. */
   number: string;
   /** false quando o arquivo não tem a coluna bitola (PDF): mantém a bitola atual. */
   has_gauge: boolean;
   machine_name: string;
   planning: Omit<ProductionOrderPlanning, 'machine_id'>;
   produced_qty: number;
+}
+
+/** Passagens procuradas no banco para cada OP (OP, OP-2 … OP-9). */
+const MAX_OPERATIONS = 9;
+
+/** 1 → "42048360"; 2 → "42048360-2". */
+function operationNumber(number: string, operation: number) {
+  return operation === 1 ? number : `${number}-${operation}`;
+}
+
+function operationOf(number: string, stored: string) {
+  return stored === number ? 1 : Number(stored.slice(number.length + 1));
+}
+
+/**
+ * Liga cada aparição da OP no arquivo (já na ordem da entrega) a uma passagem
+ * gravada, pela ordem das passagens. Se o arquivo traz menos passagens do que
+ * as gravadas, as primeiras já concluídas saíram do relatório e são puladas.
+ * Aparições a mais viram passagens novas com o próximo número livre.
+ */
+function assignOperationNumbers(
+  number: string,
+  rows: ParsedRow[],
+  existing: ProductionOrder[],
+) {
+  const stored = existing
+    .filter(
+      (order) =>
+        order.number === number ||
+        (order.number.startsWith(`${number}-`) &&
+          /^\d+$/.test(order.number.slice(number.length + 1))),
+    )
+    .sort(
+      (a, b) => operationOf(number, a.number) - operationOf(number, b.number),
+    );
+  const candidates = [...stored];
+
+  while (candidates.length > rows.length && candidates[0]?.is_completed) {
+    candidates.shift();
+  }
+
+  let next =
+    stored.reduce(
+      (max, order) => Math.max(max, operationOf(number, order.number)),
+      0,
+    ) + 1;
+
+  rows.forEach((row, index) => {
+    const match = candidates[index];
+
+    row.number = match ? match.number : operationNumber(number, next++);
+  });
 }
 
 const REQUIRED_COLUMNS = [
@@ -136,7 +189,9 @@ export class ImportProductionOrdersUseCase {
     }
 
     const parsedRows: ParsedRow[] = [];
-    const seenNumbers = new Map<string, number>();
+    const rowsByNumber = new Map<string, ParsedRow[]>();
+    const machineKey = (row: ParsedRow) =>
+      Machine.normalizeName(row.machine_name).toLowerCase();
     const sourceByLine = new Map(
       request.rows.map((row) => [row.line, row.source]),
     );
@@ -154,25 +209,43 @@ export class ImportProductionOrdersUseCase {
         return;
       }
 
-      const duplicatedAt = seenNumbers.get(parsed.number);
+      const group = rowsByNumber.get(parsed.number) ?? [];
+      // Continua sendo erro a mesma OP em outra máquina no mesmo envio, ou
+      // repetida com a mesma data de entrega (linha duplicada).
+      const conflict = group.find(
+        (row) =>
+          machineKey(row) !== machineKey(parsed) ||
+          row.planning.due_date === parsed.planning.due_date,
+      );
 
-      if (duplicatedAt !== undefined) {
-        const where = sourceByLine.get(duplicatedAt);
+      if (conflict) {
+        const where = sourceByLine.get(conflict.line);
 
         errors.push({
           line,
           field: 'op',
           message: where
             ? `A OP ${parsed.number} já aparece em ${where}.`
-            : `A OP ${parsed.number} já aparece na linha ${duplicatedAt}.`,
+            : `A OP ${parsed.number} já aparece na linha ${conflict.line}.`,
         });
 
         return;
       }
 
-      seenNumbers.set(parsed.number, line);
+      group.push(parsed);
+      rowsByNumber.set(parsed.number, group);
       parsedRows.push(parsed);
     });
+
+    // A mesma OP mais de uma vez na máquina (datas diferentes) são operações
+    // do roteiro: cada uma vira uma passagem, na ordem da data de entrega.
+    for (const group of rowsByNumber.values()) {
+      group.sort(
+        (a, b) =>
+          a.planning.due_date.localeCompare(b.planning.due_date) ||
+          a.line - b.line,
+      );
+    }
 
     if (errors.length > 0) {
       return left(new ImportValidationError(withSource(errors)));
@@ -234,8 +307,17 @@ export class ImportProductionOrdersUseCase {
     const usedFiles = new Set<number>();
 
     const existing = await this.productionOrdersRepository.findManyByNumbers(
-      parsedRows.map((row) => row.number),
+      [...rowsByNumber.keys()].flatMap((number) =>
+        Array.from({ length: MAX_OPERATIONS }, (_, index) =>
+          operationNumber(number, index + 1),
+        ),
+      ),
     );
+
+    for (const [number, group] of rowsByNumber) {
+      assignOperationNumbers(number, group, existing);
+    }
+
     const existingByNumber = new Map(
       existing.map((order) => [order.number, order]),
     );

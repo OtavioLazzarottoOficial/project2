@@ -1,11 +1,13 @@
 import { Module } from '@nestjs/common';
 import { UsersRepository } from '../../domain/auth/application/repositories/users-repository.ts';
 import { ImportedFilesRepository } from '../../domain/production/application/repositories/imported-files-repository.ts';
+import { LotSchedulesRepository } from '../../domain/production/application/repositories/lot-schedules-repository.ts';
 import { MachinesRepository } from '../../domain/production/application/repositories/machines-repository.ts';
 import { ProductionOrdersRepository } from '../../domain/production/application/repositories/production-orders-repository.ts';
 import { EnvModule } from '../env/env.module.ts';
 import { PrismaService } from './prisma/prisma.service.ts';
 import { PrismaImportedFilesRepository } from './prisma/repositories/prisma-imported-files-repository.ts';
+import { PrismaLotSchedulesRepository } from './prisma/repositories/prisma-lot-schedules-repository.ts';
 import { PrismaMachinesRepository } from './prisma/repositories/prisma-machines-repository.ts';
 import { PrismaProductionOrdersRepository } from './prisma/repositories/prisma-production-orders-repository.ts';
 import { PrismaUsersRepository } from './prisma/repositories/prisma-users-repository.ts';
@@ -24,6 +26,10 @@ import { PrismaUsersRepository } from './prisma/repositories/prisma-users-reposi
       provide: ImportedFilesRepository,
       useClass: PrismaImportedFilesRepository,
     },
+    {
+      provide: LotSchedulesRepository,
+      useClass: PrismaLotSchedulesRepository,
+    },
   ],
   exports: [
     PrismaService,
@@ -31,6 +37,7 @@ import { PrismaUsersRepository } from './prisma/repositories/prisma-users-reposi
     MachinesRepository,
     ProductionOrdersRepository,
     ImportedFilesRepository,
+    LotSchedulesRepository,
   ],
 })
 export class DatabaseModule {}

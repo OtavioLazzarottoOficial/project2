@@ -143,10 +143,10 @@ describe('Painel de produção', () => {
 
     // Fila: OP 2 (600 + 1.000 s), OP 1 (600 + 600 s), OP 4 (600 + 1.000 s).
     // Sex 27/11: OP 2 (1.600 s); o setup da OP 1 não cabe nos 400 s restantes.
-    // Seg 30/11: OP 1 (1.200 s) + início da OP 4. Ter 01/12: fim da OP 4.
+    // Seg 30/11: OP 1 (1.200 s). OP 4 fica no dia da entrega (qua 02/12).
     expect(jet.plan).toEqual({
       workdays: 2.2,
-      finish_date: '2026-12-01',
+      finish_date: '2026-12-02',
       late_orders: 2, // OPs 1 e 2 terminam depois da entrega
       first_day_seconds: 1600,
     });

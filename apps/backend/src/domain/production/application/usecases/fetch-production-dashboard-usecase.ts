@@ -140,6 +140,7 @@ function summarizePlan(
       setup_seconds: setups[index],
       piece_seconds: order.piece_seconds,
       balance_qty: order.balance_qty,
+      due_date: order.due_date,
     })),
     { start_date: reference_date, capacity_seconds },
   );

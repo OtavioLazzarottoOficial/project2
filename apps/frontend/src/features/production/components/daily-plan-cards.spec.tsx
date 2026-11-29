@@ -35,7 +35,7 @@ describe('DailyPlanCards', () => {
         <DailyPlanCards
           orders={[
             makeQueueOrder('111', '2026-11-23', { product: 'OP atrasada', late: true }),
-            makeQueueOrder('222', '2026-12-02', { product: 'OP em dia' }),
+            makeQueueOrder('222', '2026-11-30', { product: 'OP em dia' }),
           ]}
           referenceDate="2026-11-30"
           capacity={{ daily_hours: 8.8, efficiency: 0.8, daily_seconds: 25_344 }}

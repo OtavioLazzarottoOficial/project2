@@ -59,21 +59,31 @@ function addTotals(target: PlanTotals, source: PlanTotals) {
 }
 
 /**
+ * Como a fila é distribuída: `entrega` = cada OP no dia da entrega, como no
+ * Mapa do ERP (só adianta o que não cabe no dia); `cheio` = o quanto antes,
+ * enchendo cada dia (dias inteiros de trabalho e dias livres no fim).
+ */
+export type PlanMode = 'entrega' | 'cheio'
+
+/**
  * Plano diário da fila pela capacidade (dias úteis de segunda a sexta a
  * partir de `start_date`), agrupado em semanas para os totais.
  */
 export function buildDailyPlan(
   orders: QueueOrder[],
-  options: { start_date: string; capacity_seconds: number },
+  options: { start_date: string; capacity_seconds: number; mode?: PlanMode },
 ): PlanWeekView[] {
+  const byDueDate = (options.mode ?? 'entrega') === 'entrega'
+
   const plan = planProduction(
     orders.map((order) => ({
       id: order.id,
       setup_seconds: order.effective_setup_seconds,
       piece_seconds: order.piece_seconds,
       balance_qty: order.balance_qty,
+      due_date: byDueDate ? order.due_date : undefined,
     })),
-    options,
+    { start_date: options.start_date, capacity_seconds: options.capacity_seconds },
   )
   const byId = new Map(orders.map((order, index) => [order.id, { order, index }]))
   const weeks: PlanWeekView[] = []

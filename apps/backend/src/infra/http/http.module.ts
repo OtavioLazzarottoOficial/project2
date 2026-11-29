@@ -9,8 +9,10 @@ import { DeleteImportedFileUseCase } from '../../domain/production/application/u
 import { FetchMachineQueueUseCase } from '../../domain/production/application/usecases/fetch-machine-queue-usecase.ts';
 import { FetchProductionDashboardUseCase } from '../../domain/production/application/usecases/fetch-production-dashboard-usecase.ts';
 import { FetchSequencingMapUseCase } from '../../domain/production/application/usecases/fetch-sequencing-map-usecase.ts';
+import { ImportLotSchedulesUseCase } from '../../domain/production/application/usecases/import-lot-schedules-usecase.ts';
 import { ImportProductionOrdersUseCase } from '../../domain/production/application/usecases/import-production-orders-usecase.ts';
 import { ListImportedFilesUseCase } from '../../domain/production/application/usecases/list-imported-files-usecase.ts';
+import { ListLotSchedulesUseCase } from '../../domain/production/application/usecases/list-lot-schedules-usecase.ts';
 import { ListMachinesUseCase } from '../../domain/production/application/usecases/list-machines-usecase.ts';
 import { MoveProductionOrderUseCase } from '../../domain/production/application/usecases/move-production-order-usecase.ts';
 import { RegisterProductionUseCase } from '../../domain/production/application/usecases/register-production-usecase.ts';
@@ -24,6 +26,7 @@ import { ConnectionController } from './connection.controller.ts';
 import { DashboardController } from './controllers/dashboard.controller.ts';
 import { HealthController } from './controllers/health.controller.ts';
 import { ImportedFilesController } from './controllers/imported-files.controller.ts';
+import { LotSchedulesController } from './controllers/lot-schedules.controller.ts';
 import { MachinesController } from './controllers/machines.controller.ts';
 import { ProductionOrdersController } from './controllers/production-orders.controller.ts';
 import { SessionsController } from './controllers/sessions.controller.ts';
@@ -41,6 +44,7 @@ import { UsersController } from './controllers/users.controller.ts';
     ProductionOrdersController,
     DashboardController,
     ImportedFilesController,
+    LotSchedulesController,
   ],
   providers: [
     AuthenticateUserUseCase,
@@ -60,6 +64,8 @@ import { UsersController } from './controllers/users.controller.ts';
     FetchProductionDashboardUseCase,
     ListImportedFilesUseCase,
     DeleteImportedFileUseCase,
+    ImportLotSchedulesUseCase,
+    ListLotSchedulesUseCase,
   ],
 })
 export class HttpModule {}

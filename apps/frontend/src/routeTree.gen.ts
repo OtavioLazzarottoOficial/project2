@@ -15,6 +15,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppFilaRouteImport } from './routes/_app/fila'
 import { Route as AppImportarRouteImport } from './routes/_app/importar'
+import { Route as AppLotesRouteImport } from './routes/_app/lotes'
 import { Route as AppMapaRouteImport } from './routes/_app/mapa'
 import { Route as AppMaquinasRouteImport } from './routes/_app/maquinas'
 import { Route as AppPainelRouteImport } from './routes/_app/painel'
@@ -50,6 +51,11 @@ const AppImportarRoute = AppImportarRouteImport.update({
   path: '/importar',
   getParentRoute: () => AppRoute,
 } as any)
+const AppLotesRoute = AppLotesRouteImport.update({
+  id: '/lotes',
+  path: '/lotes',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppMapaRoute = AppMapaRouteImport.update({
   id: '/mapa',
   path: '/mapa',
@@ -82,6 +88,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/fila': typeof AppFilaRoute
   '/importar': typeof AppImportarRoute
+  '/lotes': typeof AppLotesRoute
   '/mapa': typeof AppMapaRoute
   '/maquinas': typeof AppMaquinasRoute
   '/painel': typeof AppPainelRoute
@@ -93,6 +100,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/fila': typeof AppFilaRoute
   '/importar': typeof AppImportarRoute
+  '/lotes': typeof AppLotesRoute
   '/mapa': typeof AppMapaRoute
   '/maquinas': typeof AppMaquinasRoute
   '/painel': typeof AppPainelRoute
@@ -107,6 +115,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/_app/fila': typeof AppFilaRoute
   '/_app/importar': typeof AppImportarRoute
+  '/_app/lotes': typeof AppLotesRoute
   '/_app/mapa': typeof AppMapaRoute
   '/_app/maquinas': typeof AppMaquinasRoute
   '/_app/painel': typeof AppPainelRoute
@@ -122,6 +131,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/fila'
     | '/importar'
+    | '/lotes'
     | '/mapa'
     | '/maquinas'
     | '/painel'
@@ -133,6 +143,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/fila'
     | '/importar'
+    | '/lotes'
     | '/mapa'
     | '/maquinas'
     | '/painel'
@@ -146,6 +157,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/_app/fila'
     | '/_app/importar'
+    | '/_app/lotes'
     | '/_app/mapa'
     | '/_app/maquinas'
     | '/_app/painel'
@@ -204,6 +216,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppImportarRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/lotes': {
+      id: '/_app/lotes'
+      path: '/lotes'
+      fullPath: '/lotes'
+      preLoaderRoute: typeof AppLotesRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/mapa': {
       id: '/_app/mapa'
       path: '/mapa'
@@ -245,6 +264,7 @@ declare module '@tanstack/react-router' {
 interface AppRouteChildren {
   AppFilaRoute: typeof AppFilaRoute
   AppImportarRoute: typeof AppImportarRoute
+  AppLotesRoute: typeof AppLotesRoute
   AppMapaRoute: typeof AppMapaRoute
   AppMaquinasRoute: typeof AppMaquinasRoute
   AppPainelRoute: typeof AppPainelRoute
@@ -256,6 +276,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppFilaRoute: AppFilaRoute,
   AppImportarRoute: AppImportarRoute,
+  AppLotesRoute: AppLotesRoute,
   AppMapaRoute: AppMapaRoute,
   AppMaquinasRoute: AppMaquinasRoute,
   AppPainelRoute: AppPainelRoute,

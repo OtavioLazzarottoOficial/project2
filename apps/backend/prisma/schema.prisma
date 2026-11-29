@@ -109,3 +109,22 @@ model ProductionEntry {
   @@index([order_id])
   @@map("production_entries")
 }
+
+/// Lote da planilha de PCP com o prazo de saída de cada setor.
+/// Cada planilha é uma linha de produção; reimportar substitui os lotes dela.
+model LotSchedule {
+  id          String   @id @db.Uuid
+  line        String
+  lot         String
+  product     String
+  quantity    Int?
+  /// Por setor (otm, pre_corte, usinagem, lixacao, montagem, pintura,
+  /// embalagem): { status: DONE | DATE | UNKNOWN, date: "AAAA-MM-DD" | null, raw }.
+  sectors     Json
+  source_line Int
+  imported_at DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([line])
+  @@index([lot])
+  @@map("lot_schedules")
+}

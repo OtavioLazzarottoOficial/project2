@@ -22,6 +22,7 @@ import {
   buildLateDays,
   type LateDayView,
   type PlanDayView,
+  type PlanMode,
   type PlanTotals,
 } from '../daily-plan'
 import { percent } from '../percent'
@@ -35,6 +36,8 @@ interface DailyPlanTableProps {
   /** Hoje na fábrica: o plano começa aqui (ou no próximo dia útil). */
   referenceDate: string
   capacity: FactoryCapacity
+  /** Distribuição da fila: pela entrega (padrão, como o PDF) ou dia cheio. */
+  mode?: PlanMode
   onRegister: (order: QueueOrder) => void
 }
 
@@ -64,12 +67,13 @@ export function DailyPlanTable({
   orders,
   referenceDate,
   capacity,
+  mode = 'entrega',
   onRegister,
 }: DailyPlanTableProps) {
   const lateDays = buildLateDays(orders, referenceDate)
   const weeks = buildDailyPlan(
     orders.filter((order) => !order.late),
-    { start_date: referenceDate, capacity_seconds: capacity.daily_seconds },
+    { start_date: referenceDate, capacity_seconds: capacity.daily_seconds, mode },
   )
   const lateTotals = lateDays.reduce<PlanTotals>(
     (total, day) => ({
