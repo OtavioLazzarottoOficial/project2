@@ -4,9 +4,11 @@ import {
   CalendarDaysIcon,
   ClockAlertIcon,
   HourglassIcon,
+  InboxIcon,
   TriangleAlertIcon,
 } from 'lucide-react'
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -22,6 +24,8 @@ import {
   applyLateFit,
   buildDailyPlan,
   buildLateDays,
+  isInDailyPlan,
+  appendEmptyWeeks,
   fillLastWeek,
   fitLateDays,
   freeSeconds,
@@ -33,6 +37,10 @@ import {
 import { percent } from '../percent'
 import { hours, weekdayName } from '../plan-format'
 import type { FactoryCapacity, QueueOrder } from '../production-api'
+import { getDraggedOrders, isOrdersDrag, setDraggedOrders } from '../drag-orders'
+import { usePlanOrderDays } from '../production-queries'
+import { DaySequenceButton } from './day-sequence-dialog'
+import { MoveDayButton } from './move-day-dialog'
 import { DailyPlanDayTable } from './daily-plan-table'
 
 interface DailyPlanCardsProps {
@@ -68,10 +76,15 @@ export function DailyPlanCards({
   const [selected, setSelected] = useState<Selection | null>(null)
   const [fitLate, setFitLate] = useState(false)
   const lateDays = buildLateDays(orders, referenceDate)
-  const baseWeeks = fillLastWeek(
-    buildDailyPlan(
-      orders.filter((order) => !order.late),
-      { start_date: referenceDate, capacity_seconds: capacity.daily_seconds, mode },
+  // Semana seguinte vazia: lugar para soltar OPs ao reorganizar.
+  const baseWeeks = appendEmptyWeeks(
+    fillLastWeek(
+      buildDailyPlan(orders.filter(isInDailyPlan), {
+        start_date: referenceDate,
+        capacity_seconds: capacity.daily_seconds,
+        mode,
+      }),
+      capacity.daily_seconds,
     ),
     capacity.daily_seconds,
   )
@@ -87,6 +100,58 @@ export function DailyPlanCards({
   const lateOrders = lateDays.reduce((total, day) => total + day.rows.length, 0)
   const lateSeconds = lateDays.reduce((total, day) => total + day.totals.used_seconds, 0)
   const freeTotal = basePlanDays.reduce((total, day) => total + freeSeconds(day.totals), 0)
+  const planDays_ = usePlanOrderDays()
+  const [dropDate, setDropDate] = useState<string | null>(null)
+  // Dia de onde saiu o card arrastado: soltar nele mesmo não muda nada.
+  const [dragSource, setDragSource] = useState<string | null>(null)
+
+  /** OPs que começam no dia (as que continuam de outro dia ficam onde estão). */
+  const dayOrderIds = (day: PlanDayView) => [
+    ...new Set(day.rows.filter((row) => row.starts).map((row) => row.order.id)),
+  ]
+
+  /** OPs soltas num dia: começam exatamente nele. */
+  function dropOn(date: string, ids: string[]) {
+    if (ids.length === 0) return
+
+    planDays_.mutate(
+      ids.map((id) => ({ order_id: id, planned_date: date })),
+      {
+        onSuccess: () =>
+          toast.success(
+            `${ids.length} OP(s) em ${weekdayName(date)}, ${formatCalendarDate(date).slice(0, 5)}.`,
+          ),
+      },
+    )
+  }
+
+  /** Tira todos os atrasados dos dias e guarda no card Para reorganizar. */
+  function holdAllLate() {
+    const ids = lateDays.flatMap((day) => day.rows.map((row) => row.order.id))
+
+    planDays_.mutate(
+      ids.map((id) => ({ order_id: id, planned_date: null, on_hold: true })),
+      {
+        onSuccess: () => toast.success(`${ids.length} OP(s) atrasada(s) no card Para reorganizar.`),
+      },
+    )
+  }
+
+  /** Grava o encaixe sugerido: cada atrasada começa no primeiro dia do encaixe. */
+  function applyFit() {
+    if (!fit) return
+
+    const items = [...fit.placements_by_order].flatMap(([orderId, placements]) =>
+      placements[0] ? [{ order_id: orderId, planned_date: placements[0].date }] : [],
+    )
+
+    planDays_.mutate(items, {
+      onSuccess: () => {
+        toast.success(`${items.length} OP(s) atrasada(s) fixada(s) nos dias do encaixe.`)
+        setFitLate(false)
+      },
+    })
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -118,6 +183,27 @@ export function DailyPlanCards({
               <CalendarCheckIcon aria-hidden />
               {fitLate ? 'Encaixe nas horas livres ativo' : 'Encaixar atrasados nas horas livres'}
             </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={planDays_.isPending}
+              onClick={holdAllLate}
+              title="Tira todos os atrasados daqui e guarda no card Para reorganizar, para você distribuir nos dias"
+            >
+              <InboxIcon aria-hidden />
+              Mandar todos para reorganizar
+            </Button>
+            {fit && fit.placements_by_order.size > 0 && (
+              <Button
+                size="sm"
+                disabled={planDays_.isPending}
+                onClick={applyFit}
+                title="Grava o encaixe: cada OP atrasada fica com o dia em que o encaixe a começa. Dá para ajustar depois com Mover para outro dia."
+              >
+                <CalendarCheckIcon aria-hidden />
+                {planDays_.isPending ? 'Fixando…' : 'Fixar encaixe nos dias'}
+              </Button>
+            )}
             <p className="text-xs text-muted-foreground">
               {fit
                 ? `Sugestão: ${hours(lateSeconds - fit.unfitted_seconds)} encaixadas nas horas livres${fit.unfitted_seconds > 0 ? ` · ${hours(fit.unfitted_seconds)} sem espaço` : ''}. As OPs em dia não mudam e os atrasos continuam aqui até o apontamento.`
@@ -126,7 +212,18 @@ export function DailyPlanCards({
           </div>
           <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             {lateDays.map((day) => (
-              <li key={day.date}>
+              // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- arrastar é atalho; o mesmo se faz pelo seletor de dia
+              <li
+                key={day.date}
+                draggable
+                onDragStart={(event) =>
+                  setDraggedOrders(
+                    event,
+                    day.rows.map((row) => row.order.id),
+                  )
+                }
+                title="Arraste para um dia da semana ou para o card Para reorganizar"
+              >
                 <LateDayCard
                   day={day}
                   fit={fit}
@@ -155,7 +252,35 @@ export function DailyPlanCards({
           </div>
           <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             {week.days.map((day) => (
-              <li key={day.date}>
+              // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- arrastar é atalho; o mesmo se faz pelo seletor de dia
+              <li
+                key={day.date}
+                draggable={dayOrderIds(day).length > 0}
+                onDragStart={(event) => {
+                  setDragSource(day.date)
+                  setDraggedOrders(event, dayOrderIds(day))
+                }}
+                onDragEnd={() => setDragSource(null)}
+                title="Arraste para outro dia (as OPs dele começam lá) ou para Para reorganizar"
+                onDragOver={(event) => {
+                  if (!isOrdersDrag(event) || day.date < referenceDate || dragSource === day.date)
+                    return
+                  event.preventDefault()
+                  setDropDate(day.date)
+                }}
+                onDragLeave={() =>
+                  setDropDate((current) => (current === day.date ? null : current))
+                }
+                onDrop={(event) => {
+                  event.preventDefault()
+                  setDropDate(null)
+                  dropOn(day.date, getDraggedOrders(event))
+                }}
+                className={cn(
+                  'rounded-xl transition-shadow',
+                  dropDate === day.date && 'ring-4 ring-violet-500',
+                )}
+              >
                 <DayCard
                   day={day}
                   isToday={day.date === referenceDate}
@@ -186,12 +311,25 @@ export function DailyPlanCards({
                     `${planDay.rows.length} OP(s) · ${formatNumber(planDay.totals.area_m2)} m² · ocupação ${hours(planDay.totals.used_seconds)} de ${hours(planDay.totals.capacity_seconds)} (${percent(planDay.totals.used_seconds, planDay.totals.capacity_seconds)}%) · ${hours(freeSeconds(planDay.totals))} livres`}
               </DialogDescription>
             </DialogHeader>
+            <div className="flex flex-wrap justify-end gap-2">
+              <MoveDayButton
+                day={openDay}
+                referenceDate={referenceDate}
+                isLateDay={Boolean(lateDay)}
+              />
+              <DaySequenceButton
+                day={openDay}
+                isLateDay={Boolean(lateDay)}
+                referenceDate={referenceDate}
+                mode={mode}
+              />
+            </div>
             {lateDay && fit && <PlacementList day={lateDay} fit={fit} />}
             <div className="min-h-0 overflow-y-auto">
               <DailyPlanDayTable
                 day={openDay}
-                totalOrders={orders.length}
                 referenceDate={referenceDate}
+                mode={mode}
                 onRegister={onRegister}
               />
             </div>
@@ -334,9 +472,13 @@ function DayCard({
   onOpen: () => void
 }) {
   const load = percent(day.totals.used_seconds, day.totals.capacity_seconds)
-  const lateCount = day.rows.filter(
-    (row) => row.late_finish && row.finishes && !row.order.late,
-  ).length
+  // OPs (ou partes) feitas depois da entrega: atrasadas neste dia.
+  const afterDue = day.rows.filter((row) => row.order.due_date < day.date)
+  const lateCount = new Set(afterDue.map((row) => row.order.id)).size
+  const lateSeconds = afterDue.reduce(
+    (total, row) => total + row.setup_seconds + row.production_seconds,
+    0,
+  )
   const fittedLate = day.rows.filter((row) => row.order.late)
   const fittedSeconds = fittedLate.reduce(
     (total, row) => total + row.setup_seconds + row.production_seconds,
@@ -408,7 +550,7 @@ function DayCard({
             {lateCount > 0 && (
               <span className="flex items-center gap-1 font-medium text-red-600 dark:text-red-400">
                 <TriangleAlertIcon className="size-3.5" aria-hidden />
-                {lateCount} após entrega
+                {lateCount} após a entrega ({hours(lateSeconds)})
               </span>
             )}
           </div>

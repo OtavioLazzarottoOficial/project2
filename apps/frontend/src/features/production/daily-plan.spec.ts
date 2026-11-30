@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { makeQueueOrder } from '@/test/queue-order'
 import {
+  appendEmptyWeeks,
   applyLateFit,
   buildDailyPlan,
   buildLateDays,
   fillLastWeek,
   fitLateDays,
   freeSeconds,
+  isInDailyPlan,
 } from './daily-plan'
 
 const HOUR = 3600
@@ -98,6 +100,79 @@ describe('buildDailyPlan pela data de entrega', () => {
       ['2026-12-02', 0],
       ['2026-12-03', 4],
       ['2026-12-04', 5],
+    ])
+  })
+
+  it('o dia escolhido pelo PCP substitui a entrega, mesmo depois dela', () => {
+    expect(
+      plan([
+        { ...order('A', '2026-11-30', 2 * HOUR), planned_date: '2026-12-02' },
+        order('B', '2026-11-30', 1 * HOUR),
+      ]),
+    ).toEqual([
+      ['2026-11-30', 1],
+      ['2026-12-01', 0],
+      ['2026-12-02', 2],
+    ])
+  })
+
+  it('OP com dia escolhido começa nele mesmo com a semana cheia (não é adiantada)', () => {
+    // 7 h/dia de 30/11 a 03/12 = 28 h; as entregas de 03/12 somam 28 h.
+    // A OP fixada em 03/12 entra primeiro em 03/12 e as outras continuam em 04/12.
+    const full = ['C1', 'C2', 'C3', 'C4'].map((number) => order(number, '2026-12-03', 7 * HOUR))
+    const fixed = { ...order('X', '2026-11-30', 3 * HOUR), planned_date: '2026-12-03' }
+    const days = buildDailyPlan([fixed, ...full], {
+      start_date: '2026-11-30',
+      capacity_seconds: 7 * HOUR,
+    }).flatMap((week) => week.days)
+    const numbersOn = (date: string) =>
+      days.find((day) => day.date === date)?.rows.map((row) => row.order.number) ?? []
+
+    expect(numbersOn('2026-12-03')[0]).toBe('X')
+    expect(numbersOn('2026-12-02')).not.toContain('X')
+    expect(numbersOn('2026-12-04')).toContain('C4')
+    expect(numbersOn('2026-11-30')).toEqual(['C1'])
+  })
+
+  it('OPs levadas para um dia empurram as do dia para os dias seguintes', () => {
+    // 7 h/dia. A (entrega 30/11) e B (entrega 04/12) cabem nos dias delas;
+    // levar A para 04/12 põe A primeiro e empurra B para 07/12; 30/11 fica livre.
+    const a = { ...order('A', '2026-11-30', 7 * HOUR), planned_date: '2026-12-04' }
+    const b = order('B', '2026-12-04', 7 * HOUR)
+    const days = buildDailyPlan([a, b], {
+      start_date: '2026-11-30',
+      capacity_seconds: 7 * HOUR,
+    }).flatMap((week) => week.days)
+    const numbersOn = (date: string) =>
+      days.find((day) => day.date === date)?.rows.map((row) => row.order.number) ?? []
+
+    expect(numbersOn('2026-11-30')).toEqual([])
+    expect(numbersOn('2026-12-04')).toEqual(['A'])
+    expect(numbersOn('2026-12-07')).toEqual(['B'])
+  })
+
+  it('OP no card Para reorganizar sai dos dias e dos atrasados', () => {
+    const held = { ...order('H', '2026-11-20', 2 * HOUR), late: true, on_hold: true }
+    const heldOnTime = { ...order('K', '2026-12-01', 2 * HOUR), on_hold: true }
+
+    expect(buildLateDays([held], '2026-11-30')).toEqual([])
+    expect(isInDailyPlan(held)).toBe(false)
+    expect(isInDailyPlan(heldOnTime)).toBe(false)
+  })
+
+  it('OP atrasada com dia escolhido sai dos atrasados e vai para o dia', () => {
+    const late = {
+      ...order('A', '2026-11-20', 2 * HOUR),
+      late: true,
+      planned_date: '2026-12-01',
+    }
+
+    expect(buildLateDays([late], '2026-11-30')).toEqual([])
+    expect(isInDailyPlan(late)).toBe(true)
+    expect(isInDailyPlan({ ...late, planned_date: null })).toBe(false)
+    expect(plan([late])).toEqual([
+      ['2026-11-30', 0],
+      ['2026-12-01', 2],
     ])
   })
 
@@ -204,6 +279,28 @@ describe('fillLastWeek', () => {
     expect(freeSeconds(weeks[0].days[0].totals)).toBe(2 * HOUR)
     expect(freeSeconds(weeks[0].days[4].totals)).toBe(4 * HOUR)
     expect(weeks[0].totals.capacity_seconds).toBe(20 * HOUR)
+  })
+})
+
+describe('appendEmptyWeeks', () => {
+  it('acrescenta a semana seguinte vazia (segunda a sexta)', () => {
+    const weeks = buildDailyPlan([makeQueueOrder('A', '2026-12-04')], {
+      start_date: '2026-11-30',
+      capacity_seconds: 8 * HOUR,
+      mode: 'cheio',
+    })
+    const extended = appendEmptyWeeks(fillLastWeek(weeks, 8 * HOUR), 8 * HOUR)
+    const last = extended.at(-1)
+
+    expect(last?.start).toBe('2026-12-07')
+    expect(last?.days.map((day) => day.date)).toEqual([
+      '2026-12-07',
+      '2026-12-08',
+      '2026-12-09',
+      '2026-12-10',
+      '2026-12-11',
+    ])
+    expect(last?.totals.capacity_seconds).toBe(5 * 8 * HOUR)
   })
 })
 

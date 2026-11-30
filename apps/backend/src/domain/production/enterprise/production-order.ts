@@ -40,13 +40,34 @@ export interface ProductionOrderProps extends ProductionOrderPlanning {
   sequence: number;
   /** Último arquivo importado que trouxe ou atualizou a OP. */
   imported_file_id: UniqueEntityID | null;
+  /**
+   * Máquina do ERP quando o PCP moveu a OP para outra máquina; null quando a
+   * OP está na máquina do ERP. Reimportar não desfaz a troca.
+   */
+  original_machine_id: UniqueEntityID | null;
+  /**
+   * Dia escolhido pelo PCP para fazer a OP (substitui a entrega no plano
+   * diário). null = automático, pela data de entrega. Reimportar não altera.
+   */
+  planned_date: CalendarDate | null;
+  /**
+   * OP separada pelo PCP no card "Para reorganizar": sai dos dias do plano
+   * até ganhar um dia. Reimportar não altera.
+   */
+  on_hold: boolean;
   created_at: Date;
   updated_at: Date | null;
 }
 
 type ValidatedFields = Omit<
   ProductionOrderProps,
-  'created_at' | 'updated_at' | 'machine_id' | 'imported_file_id'
+  | 'created_at'
+  | 'updated_at'
+  | 'machine_id'
+  | 'imported_file_id'
+  | 'original_machine_id'
+  | 'planned_date'
+  | 'on_hold'
 >;
 
 /** Ordem de produção de um componente para um lote, executada numa máquina. */
@@ -132,6 +153,69 @@ export class ProductionOrder extends AggregateRoot<ProductionOrderProps> {
 
   get imported_file_id() {
     return this.props.imported_file_id;
+  }
+
+  /** Máquina do ERP quando a OP foi movida manualmente; senão null. */
+  get original_machine_id() {
+    return this.props.original_machine_id;
+  }
+
+  get planned_date() {
+    return this.props.planned_date;
+  }
+
+  get on_hold() {
+    return this.props.on_hold;
+  }
+
+  /**
+   * Fixa o dia em que a OP será feita (null volta ao automático). Ganhar um
+   * dia (ou voltar ao automático) tira a OP do card "Para reorganizar".
+   */
+  planFor(date: CalendarDate | null) {
+    if (this.props.planned_date === date && !this.props.on_hold) {
+      return;
+    }
+
+    this.props.planned_date = date;
+    this.props.on_hold = false;
+    this.touch();
+  }
+
+  /** Separa a OP no card "Para reorganizar" (sai dos dias do plano). */
+  putOnHold() {
+    if (this.props.on_hold) {
+      return;
+    }
+
+    this.props.on_hold = true;
+    this.props.planned_date = null;
+    this.touch();
+  }
+
+  get is_transferred() {
+    return this.props.original_machine_id !== null;
+  }
+
+  /**
+   * Move a OP para outra máquina (ajuste manual do PCP). Ela sai da fila
+   * atual sem posição; quem chama a posiciona na fila de destino. Voltar para
+   * a máquina do ERP desfaz a troca.
+   */
+  transferTo(machine_id: UniqueEntityID) {
+    if (machine_id.equals(this.props.machine_id)) {
+      return;
+    }
+
+    const erp_machine_id =
+      this.props.original_machine_id ?? this.props.machine_id;
+
+    this.props.original_machine_id = machine_id.equals(erp_machine_id)
+      ? null
+      : erp_machine_id;
+    this.props.machine_id = machine_id;
+    this.props.sequence = 0;
+    this.touch();
   }
 
   /** Vincula a OP ao arquivo importado que a trouxe ou atualizou. */
@@ -237,14 +321,73 @@ export class ProductionOrder extends AggregateRoot<ProductionOrderProps> {
   }
 
   /**
+   * Corrige o realizado para um total informado (pode diminuir, ex.: apontou
+   * 1000 e só fez 800). Grava um apontamento com a diferença, negativa quando
+   * baixa, para o histórico e o "apontado hoje" continuarem certos.
+   */
+  correctProducedQty(
+    produced_qty: number,
+    user_id: UniqueEntityID,
+  ): Either<InvalidProductionQuantityError, ProductionEntry> {
+    if (!Number.isSafeInteger(produced_qty) || produced_qty < 0) {
+      return left(
+        new InvalidProductionQuantityError(
+          'O realizado deve ser um número inteiro maior ou igual a zero.',
+        ),
+      );
+    }
+
+    if (produced_qty > this.props.required_qty) {
+      return left(
+        new InvalidProductionQuantityError(
+          `O realizado (${produced_qty}) não pode ser maior que o necessário (${this.props.required_qty}).`,
+        ),
+      );
+    }
+
+    const difference = produced_qty - this.props.produced_qty;
+
+    if (difference === 0) {
+      return left(
+        new InvalidProductionQuantityError(
+          `O realizado da OP já é ${produced_qty}.`,
+        ),
+      );
+    }
+
+    const entry = ProductionEntry.create({
+      order_id: this.id,
+      user_id,
+      quantity: difference,
+    });
+
+    this.props.produced_qty = produced_qty;
+    this.newEntries.push(entry);
+    this.touch();
+
+    return right(entry);
+  }
+
+  /**
    * Reimportação (RN-001/RN-002): atualiza o planejamento e mantém o maior
    * realizado entre o sistema e o ERP.
    */
   updatePlanning(
-    planning: ProductionOrderPlanning,
+    erp_planning: ProductionOrderPlanning,
     erp_produced_qty: number,
   ): Either<InvalidProductionOrderError, null> {
     const produced_qty = Math.max(this.props.produced_qty, erp_produced_qty);
+    const erp_machine_id = erp_planning.machine_id;
+    // OP movida pelo PCP continua na máquina escolhida, a não ser que o ERP
+    // passe a programá-la nessa mesma máquina.
+    const keepTransfer =
+      this.props.original_machine_id !== null &&
+      !erp_machine_id.equals(this.props.machine_id);
+
+    const planning = keepTransfer
+      ? { ...erp_planning, machine_id: this.props.machine_id }
+      : erp_planning;
+
     const candidate = { ...this.props, ...planning, produced_qty };
     const validation = ProductionOrder.validate(candidate);
 
@@ -257,6 +400,7 @@ export class ProductionOrder extends AggregateRoot<ProductionOrderProps> {
     }
 
     Object.assign(this.props, planning, { produced_qty });
+    this.props.original_machine_id = keepTransfer ? erp_machine_id : null;
     this.props.product = planning.product.trim();
     this.props.lot = planning.lot.trim();
     this.props.component = planning.component.trim();
@@ -288,6 +432,9 @@ export class ProductionOrder extends AggregateRoot<ProductionOrderProps> {
       | 'sequence'
       | 'informed_area_m2'
       | 'imported_file_id'
+      | 'original_machine_id'
+      | 'planned_date'
+      | 'on_hold'
     >,
     id?: UniqueEntityID,
   ): Either<InvalidProductionOrderError, ProductionOrder> {
@@ -302,6 +449,9 @@ export class ProductionOrder extends AggregateRoot<ProductionOrderProps> {
       produced_qty: props.produced_qty ?? 0,
       sequence: props.sequence ?? 0,
       imported_file_id: props.imported_file_id ?? null,
+      original_machine_id: props.original_machine_id ?? null,
+      planned_date: props.planned_date ?? null,
+      on_hold: props.on_hold ?? false,
       created_at: new Date(props.created_at ?? new Date()),
       updated_at: props.updated_at ? new Date(props.updated_at) : null,
     };

@@ -173,6 +173,245 @@ describe('fluxo de sequenciamento (e2e, repositórios em memória)', () => {
       .expect(403);
   });
 
+  it('PCP digita a sequência de um grupo de OPs', async () => {
+    const pcpToken = (await login('pcp@fabrica.test')).body.access_token;
+    const server = app.getHttpServer();
+    const auth = { type: 'bearer' } as const;
+
+    await request(server)
+      .post('/production-orders/import')
+      .auth(pcpToken, auth)
+      .send({ csv: exampleCsv })
+      .expect(200);
+
+    const machineId = machines.items[0].id.toString();
+    const before = await request(server)
+      .get(`/machines/${machineId}/queue`)
+      .auth(pcpToken, auth)
+      .expect(200);
+    const [first, second, third] = before.body.orders;
+
+    await request(server)
+      .put(`/machines/${machineId}/queue/order`)
+      .auth(pcpToken, auth)
+      .send({ order_ids: [second.id, third.id, first.id] })
+      .expect(200);
+
+    const after = await request(server)
+      .get(`/machines/${machineId}/queue`)
+      .auth(pcpToken, auth)
+      .expect(200);
+
+    expect(
+      after.body.orders.slice(0, 3).map((order: { id: string }) => order.id),
+    ).toEqual([second.id, third.id, first.id]);
+    expect(after.body.orders[3].id).toBe(before.body.orders[3].id);
+
+    await request(server)
+      .put(`/machines/${machineId}/queue/order`)
+      .auth(pcpToken, auth)
+      .send({ order_ids: [first.id, first.id] })
+      .expect(400);
+  });
+
+  it('PCP escolhe outro dia para a OP e pode voltar ao automático', async () => {
+    const pcpToken = (await login('pcp@fabrica.test')).body.access_token;
+    const server = app.getHttpServer();
+    const auth = { type: 'bearer' } as const;
+
+    await request(server)
+      .post('/production-orders/import')
+      .auth(pcpToken, auth)
+      .send({ csv: exampleCsv })
+      .expect(200);
+
+    const queue = await request(server)
+      .get(`/machines/${machines.items[0].id.toString()}/queue`)
+      .auth(pcpToken, auth)
+      .expect(200);
+    const order = queue.body.orders[0];
+
+    expect(order.planned_date).toBeNull();
+
+    const planned = await request(server)
+      .patch(`/production-orders/${order.id}/planned-date`)
+      .auth(pcpToken, auth)
+      .send({ planned_date: '2026-12-02' })
+      .expect(200);
+
+    expect(planned.body.order.planned_date).toBe('2026-12-02');
+
+    await request(server)
+      .patch(`/production-orders/${order.id}/planned-date`)
+      .auth(pcpToken, auth)
+      .send({ planned_date: '02/12/2026' })
+      .expect(400);
+
+    const reset = await request(server)
+      .patch(`/production-orders/${order.id}/planned-date`)
+      .auth(pcpToken, auth)
+      .send({ planned_date: null })
+      .expect(200);
+
+    expect(reset.body.order.planned_date).toBeNull();
+
+    const [, second, third] = queue.body.orders;
+
+    await request(server)
+      .patch('/production-orders/planned-dates')
+      .auth(pcpToken, auth)
+      .send({
+        items: [
+          { order_id: second.id, planned_date: '2026-12-03' },
+          { order_id: third.id, planned_date: '2026-12-04' },
+        ],
+      })
+      .expect(200);
+
+    const after = await request(server)
+      .get(`/machines/${machines.items[0].id.toString()}/queue`)
+      .auth(pcpToken, auth)
+      .expect(200);
+    const plannedById = new Map(
+      after.body.orders.map((item: { id: string; planned_date: string }) => [
+        item.id,
+        item.planned_date,
+      ]),
+    );
+
+    expect(plannedById.get(second.id)).toBe('2026-12-03');
+    expect(plannedById.get(third.id)).toBe('2026-12-04');
+
+    await request(server)
+      .patch('/production-orders/planned-dates')
+      .auth(pcpToken, auth)
+      .send({
+        items: [{ order_id: second.id, planned_date: null, on_hold: true }],
+      })
+      .expect(200);
+
+    const held = await request(server)
+      .get(`/machines/${machines.items[0].id.toString()}/queue`)
+      .auth(pcpToken, auth)
+      .expect(200);
+
+    expect(
+      held.body.orders.find((item: { id: string }) => item.id === second.id),
+    ).toMatchObject({ on_hold: true, planned_date: null });
+  });
+
+  it('corrigir o realizado para menos recalcula saldo e tempo restante', async () => {
+    const pcpToken = (await login('pcp@fabrica.test')).body.access_token;
+    const server = app.getHttpServer();
+    const auth = { type: 'bearer' } as const;
+
+    await request(server)
+      .post('/production-orders/import')
+      .auth(pcpToken, auth)
+      .send({ csv: exampleCsv })
+      .expect(200);
+
+    const queue = await request(server)
+      .get(`/machines/${machines.items[0].id.toString()}/queue`)
+      .auth(pcpToken, auth)
+      .expect(200);
+    const order = queue.body.orders[0];
+
+    await request(server)
+      .post(`/production-orders/${order.id}/entries`)
+      .auth(pcpToken, auth)
+      .send({ quantity: order.balance_qty })
+      .expect(201);
+
+    const corrected = await request(server)
+      .put(`/production-orders/${order.id}/produced`)
+      .auth(pcpToken, auth)
+      .send({ produced_qty: 40 })
+      .expect(200);
+
+    expect(corrected.body.order).toMatchObject({
+      produced_qty: 40,
+      balance_qty: order.required_qty - 40,
+      production_seconds: Math.round(
+        (order.required_qty - 40) * order.piece_seconds,
+      ),
+      completed: false,
+    });
+
+    await request(server)
+      .put(`/production-orders/${order.id}/produced`)
+      .auth(pcpToken, auth)
+      .send({ produced_qty: order.required_qty + 1 })
+      .expect(400);
+  });
+
+  it('PCP move a OP para outra máquina e a reimportação mantém a troca', async () => {
+    const pcpToken = (await login('pcp@fabrica.test')).body.access_token;
+    const server = app.getHttpServer();
+    const auth = { type: 'bearer' } as const;
+
+    await request(server)
+      .post('/production-orders/import')
+      .auth(pcpToken, auth)
+      .send({ csv: exampleCsv })
+      .expect(200);
+
+    const jetId = machines.items[0].id.toString();
+    const created = await request(server)
+      .post('/machines')
+      .auth(pcpToken, auth)
+      .send({ name: 'Artist B' })
+      .expect(201);
+    const artistId = created.body.machine.id as string;
+
+    const before = await request(server)
+      .get(`/machines/${jetId}/queue`)
+      .auth(pcpToken, auth)
+      .expect(200);
+    const moved = before.body.orders[0];
+
+    const transfer = await request(server)
+      .patch(`/production-orders/${moved.id}/machine`)
+      .auth(pcpToken, auth)
+      .send({ machine_id: artistId })
+      .expect(200);
+
+    expect(transfer.body.order).toMatchObject({
+      machine_id: artistId,
+      original_machine_id: jetId,
+      sequence: 1,
+    });
+
+    await request(server)
+      .patch(`/production-orders/${moved.id}/machine`)
+      .auth(pcpToken, auth)
+      .send({ machine_id: artistId })
+      .expect(400);
+
+    await request(server)
+      .post('/production-orders/import')
+      .auth(pcpToken, auth)
+      .send({ csv: exampleCsv })
+      .expect(200);
+
+    const jetQueue = await request(server)
+      .get(`/machines/${jetId}/queue`)
+      .auth(pcpToken, auth)
+      .expect(200);
+    const artistQueue = await request(server)
+      .get(`/machines/${artistId}/queue`)
+      .auth(pcpToken, auth)
+      .expect(200);
+
+    expect(jetQueue.body.orders).toHaveLength(30);
+    expect(
+      jetQueue.body.orders.map((order: { sequence: number }) => order.sequence),
+    ).toEqual(Array.from({ length: 30 }, (_, index) => index + 1));
+    expect(artistQueue.body.orders).toEqual([
+      expect.objectContaining({ id: moved.id, original_machine_id: jetId }),
+    ]);
+  });
+
   it('importação inválida devolve 422 com erros por linha', async () => {
     const pcpToken = (await login('pcp@fabrica.test')).body.access_token;
     const invalid = exampleCsv.replace('12/11/2026', '99/99/2026');

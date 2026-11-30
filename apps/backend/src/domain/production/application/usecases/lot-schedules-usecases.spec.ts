@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { LotConfirmationsRepositoryInMemory } from '../../../../../test/repository-in-memory/lot-confirmations-repository-in-memory.ts';
 import { LotSchedulesRepositoryInMemory } from '../../../../../test/repository-in-memory/lot-schedules-repository-in-memory.ts';
+import { ProductionOrdersRepositoryInMemory } from '../../../../../test/repository-in-memory/production-orders-repository-in-memory.ts';
 import { ImportValidationError } from '../errors/import-validation-error.ts';
 import {
   ImportLotSchedulesUseCase,
@@ -29,7 +31,11 @@ describe('Planilha de lotes', () => {
   beforeEach(() => {
     repository = new LotSchedulesRepositoryInMemory();
     importSchedules = new ImportLotSchedulesUseCase(repository);
-    listSchedules = new ListLotSchedulesUseCase(repository);
+    listSchedules = new ListLotSchedulesUseCase(
+      repository,
+      new LotConfirmationsRepositoryInMemory(),
+      new ProductionOrdersRepositoryInMemory(),
+    );
   });
 
   it('importa a linha, um registro por lote (lote duplo vira dois)', async () => {

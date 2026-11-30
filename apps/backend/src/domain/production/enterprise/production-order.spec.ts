@@ -151,4 +151,118 @@ describe('ProductionOrder', () => {
     expect(order.updatePlanning(planning, 50).isRight()).toBe(true);
     expect(order.produced_qty).toBe(50);
   });
+
+  it('reimportação mantém a OP na máquina para onde o PCP a moveu', () => {
+    const erpMachine = new UniqueEntityID();
+    const chosen = new UniqueEntityID();
+    const order = makeProductionOrder({ machine_id: erpMachine, sequence: 4 });
+
+    order.transferTo(chosen);
+    order.placeAt(2);
+
+    const planning = {
+      machine_id: erpMachine,
+      product: order.product,
+      schedule_date: order.schedule_date,
+      lot: order.lot,
+      component: order.component,
+      dimensions: order.dimensions,
+      gauge: order.gauge,
+      informed_area_m2: null,
+      due_date: '2026-12-01',
+      required_qty: order.required_qty,
+      previous_activity_qty: 0,
+      pieces_per_cycle: 1,
+      setup_seconds: 1,
+      piece_seconds: 1,
+    };
+
+    expect(order.updatePlanning(planning, 0).isRight()).toBe(true);
+    expect(order.machine_id.equals(chosen)).toBe(true);
+    expect(order.original_machine_id?.equals(erpMachine)).toBe(true);
+    expect(order.sequence).toBe(2);
+    expect(order.due_date).toBe('2026-12-01');
+
+    // O ERP passou a programar a OP na máquina escolhida: a troca deixa de existir.
+    expect(
+      order.updatePlanning({ ...planning, machine_id: chosen }, 0).isRight(),
+    ).toBe(true);
+    expect(order.original_machine_id).toBeNull();
+  });
+
+  it('corrige o realizado para menos e recalcula saldo e tempo restante', () => {
+    const order = makeProductionOrder({ required_qty: 1000, piece_seconds: 3 });
+    const user = new UniqueEntityID();
+
+    order.registerProduction(1000, user);
+    expect(order.is_completed).toBe(true);
+    order.pullNewEntries();
+
+    const result = order.correctProducedQty(800, user);
+
+    expect(result.isRight()).toBe(true);
+    expect(order.produced_qty).toBe(800);
+    expect(order.balance_qty).toBe(200);
+    expect(order.production_seconds).toBe(600);
+    expect(order.is_completed).toBe(false);
+    expect(order.pullNewEntries().map((entry) => entry.quantity)).toEqual([
+      -200,
+    ]);
+  });
+
+  it('rejeita correção negativa, acima do necessário ou sem mudança', () => {
+    const order = makeProductionOrder({ required_qty: 100, produced_qty: 10 });
+    const user = new UniqueEntityID();
+
+    expect(order.correctProducedQty(-1, user).isLeft()).toBe(true);
+    expect(order.correctProducedQty(101, user).isLeft()).toBe(true);
+    expect(order.correctProducedQty(10, user).isLeft()).toBe(true);
+    expect(order.produced_qty).toBe(10);
+  });
+
+  it('guarda o dia escolhido pelo PCP e a reimportação não o altera', () => {
+    const order = makeProductionOrder({ due_date: '2026-11-30' });
+
+    order.planFor('2026-12-02');
+
+    const planning = {
+      machine_id: order.machine_id,
+      product: order.product,
+      schedule_date: order.schedule_date,
+      lot: order.lot,
+      component: order.component,
+      dimensions: order.dimensions,
+      gauge: order.gauge,
+      informed_area_m2: null,
+      due_date: '2026-12-01',
+      required_qty: order.required_qty,
+      previous_activity_qty: 0,
+      pieces_per_cycle: 1,
+      setup_seconds: 1,
+      piece_seconds: 1,
+    };
+
+    expect(order.updatePlanning(planning, 0).isRight()).toBe(true);
+    expect(order.planned_date).toBe('2026-12-02');
+
+    order.planFor(null);
+    expect(order.planned_date).toBeNull();
+  });
+
+  it('separa a OP para reorganizar e sai de lá ao ganhar um dia', () => {
+    const order = makeProductionOrder();
+
+    order.planFor('2026-12-02');
+    order.putOnHold();
+    expect(order.on_hold).toBe(true);
+    expect(order.planned_date).toBeNull();
+
+    order.planFor('2026-12-03');
+    expect(order.on_hold).toBe(false);
+    expect(order.planned_date).toBe('2026-12-03');
+
+    order.putOnHold();
+    order.planFor(null);
+    expect(order.on_hold).toBe(false);
+  });
 });

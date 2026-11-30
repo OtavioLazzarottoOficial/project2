@@ -1,14 +1,5 @@
 import { formatCalendarDate, formatNumber } from '@repo/shared/format'
-import {
-  CalendarCheckIcon,
-  CheckCircle2Icon,
-  CircleDashedIcon,
-  CircleHelpIcon,
-  ClockAlertIcon,
-  CogIcon,
-  type LucideIcon,
-  TriangleAlertIcon,
-} from 'lucide-react'
+import { CogIcon } from 'lucide-react'
 import { useId, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -38,8 +29,11 @@ import {
 } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 import type { LotConference, LotStatus } from '../lot-conference'
+import { shortDate, STATUS, STATUS_ORDER, statusDetail } from '../lot-status'
 import { SECTOR_LABELS, SECTORS, type SectorTarget } from '../lot-schedules-api'
 import { inPeriod, listMonths, monthLabel, weeksOfMonth } from '../lot-period'
+import { LotConfirmButtons } from './lot-confirm-buttons'
+import { LotStatusBadge as StatusBadge } from './lot-status-badge'
 
 const ALL = 'todos'
 
@@ -47,110 +41,6 @@ function currentMonth() {
   const now = new Date()
 
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
-}
-
-interface StatusMeta {
-  label: string
-  icon: LucideIcon
-  /** Cor do selo e da borda do card. */
-  tone: string
-  card: string
-}
-
-const STATUS: Record<LotStatus, StatusMeta> = {
-  late: {
-    label: 'Atrasa na usinagem',
-    icon: ClockAlertIcon,
-    tone: 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-400',
-    card: 'border-l-4 border-l-red-500 bg-red-50 ring-red-300 hover:bg-red-100/70 dark:bg-red-950/30 dark:ring-red-900 dark:hover:bg-red-950/50',
-  },
-  overdue: {
-    label: 'OPs com entrega vencida',
-    icon: TriangleAlertIcon,
-    tone: 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-400',
-    card: 'border-l-4 border-l-red-500 bg-red-50 ring-red-300 hover:bg-red-100/70 dark:bg-red-950/30 dark:ring-red-900 dark:hover:bg-red-950/50',
-  },
-  divergent: {
-    label: 'Planilha "ok", mas há saldo',
-    icon: CircleHelpIcon,
-    tone: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-400',
-    card: 'border-l-4 border-l-amber-500 bg-amber-50 ring-amber-300 hover:bg-amber-100/70 dark:bg-amber-950/30 dark:ring-amber-900 dark:hover:bg-amber-950/50',
-  },
-  on_time: {
-    label: 'No prazo',
-    icon: CalendarCheckIcon,
-    tone: 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-400',
-    card: 'border-l-4 border-l-sky-500 bg-sky-50 ring-sky-300 hover:bg-sky-100/70 dark:bg-sky-950/30 dark:ring-sky-900 dark:hover:bg-sky-950/50',
-  },
-  done: {
-    label: 'Usinagem concluída',
-    icon: CheckCircle2Icon,
-    tone: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400',
-    card: 'border-l-4 border-l-emerald-500 bg-emerald-50 ring-emerald-300 hover:bg-emerald-100/70 dark:bg-emerald-950/30 dark:ring-emerald-900 dark:hover:bg-emerald-950/50',
-  },
-  no_orders: {
-    label: 'Sem OPs no sequenciamento',
-    icon: CircleDashedIcon,
-    tone: 'bg-muted text-muted-foreground',
-    card: 'hover:bg-muted/50',
-  },
-  no_date: {
-    label: 'Sem data Usi na planilha',
-    icon: CircleDashedIcon,
-    tone: 'bg-muted text-muted-foreground',
-    card: 'hover:bg-muted/50',
-  },
-}
-
-const STATUS_ORDER: LotStatus[] = [
-  'late',
-  'overdue',
-  'divergent',
-  'on_time',
-  'no_orders',
-  'no_date',
-  'done',
-]
-
-const shortDate = (date: string) => formatCalendarDate(date).slice(0, 5)
-const daysLabel = (days: number) => (days === 1 ? '1 dia' : `${days} dias`)
-
-function statusDetail(item: LotConference) {
-  switch (item.status) {
-    case 'late':
-      return `Termina ${daysLabel(item.days)} depois do prazo`
-    case 'on_time':
-      return item.days > 0 ? `Folga de ${daysLabel(item.days)}` : 'Termina no dia do prazo'
-    case 'overdue':
-      return 'OPs do lote estão nos atrasados do sequenciamento'
-    case 'divergent':
-      return `${item.orders.length} OP(s) ainda com saldo`
-    case 'no_orders':
-      return 'Nenhuma OP pendente deste lote nas máquinas'
-    case 'no_date':
-      return item.raw_targets.some(Boolean)
-        ? `Usi na planilha: "${item.raw_targets.filter(Boolean).join('", "')}"`
-        : 'Coluna Usi em branco'
-    default:
-      return 'A planilha marca "ok" e não há saldo'
-  }
-}
-
-function StatusBadge({ status }: { status: LotStatus }) {
-  const meta = STATUS[status]
-  const Icon = meta.icon
-
-  return (
-    <span
-      className={cn(
-        'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium',
-        meta.tone,
-      )}
-    >
-      <Icon className="size-3.5" aria-hidden />
-      {meta.label}
-    </span>
-  )
 }
 
 function targetLabel(target: SectorTarget | undefined) {
@@ -375,6 +265,9 @@ export function LotConferenceView({ items }: { items: LotConference[] }) {
               <DialogDescription>
                 {open.line} · {statusDetail(open)}
               </DialogDescription>
+              <div className="pt-1">
+                <LotConfirmButtons item={open} />
+              </div>
             </DialogHeader>
 
             <div className="min-h-0 overflow-y-auto">

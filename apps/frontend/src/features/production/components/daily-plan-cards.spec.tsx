@@ -68,7 +68,8 @@ describe('DailyPlanCards', () => {
 
     expect(within(lateDialog).getByText('Atrasado há 7 dias')).toBeInTheDocument()
     expect(within(lateDialog).getByText('OP atrasada')).toBeInTheDocument()
-    expect(within(lateDialog).getByText('Entrega vencida')).toBeInTheDocument()
+    expect(within(lateDialog).getByText('Devia sair')).toBeInTheDocument()
+    expect(within(lateDialog).getByText(/7 dias de atraso ·/)).toBeInTheDocument()
   })
 
   it('encaixa os atrasados nas horas livres ao ligar o botão, mantendo o card de atraso', () => {

@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
@@ -21,6 +22,9 @@ import {
   type ImportRow,
 } from '../../../domain/production/application/usecases/import-production-orders-usecase.ts';
 import { MoveProductionOrderUseCase } from '../../../domain/production/application/usecases/move-production-order-usecase.ts';
+import { PlanProductionOrdersDaysUseCase } from '../../../domain/production/application/usecases/plan-production-orders-days-usecase.ts';
+import { CorrectProducedQuantityUseCase } from '../../../domain/production/application/usecases/correct-produced-quantity-usecase.ts';
+import { TransferProductionOrderUseCase } from '../../../domain/production/application/usecases/transfer-production-order-usecase.ts';
 import { RegisterProductionUseCase } from '../../../domain/production/application/usecases/register-production-usecase.ts';
 import { CurrentUser } from '../../auth/current-user-decorator.ts';
 import type { UserPayload } from '../../auth/jwt.strategy.ts';
@@ -45,7 +49,17 @@ const importBodySchema = z.object({
 });
 
 const positionBodySchema = z.object({ position: z.number().int().min(1) });
+const machineBodySchema = z.object({
+  machine_id: z.uuid(),
+  /** Posição na fila de destino; sem valor vai para o fim. */
+  position: z.number().int().min(1).optional(),
+});
 const entryBodySchema = z.object({ quantity: z.number().int().positive() });
+const plannedDateBodySchema = z.object({
+  /** "AAAA-MM-DD"; null volta ao automático (pela entrega). */
+  planned_date: z.iso.date().nullable(),
+});
+const producedBodySchema = z.object({ produced_qty: z.number().int().min(0) });
 const idParamSchema = z.uuid();
 
 /** Um mapa por máquina; os PDFs do ERP têm algumas centenas de kB. */
@@ -60,13 +74,35 @@ interface UploadedPdf {
 
 type ImportBody = z.infer<typeof importBodySchema>;
 type PositionBody = z.infer<typeof positionBodySchema>;
+type MachineBody = z.infer<typeof machineBodySchema>;
 type EntryBody = z.infer<typeof entryBodySchema>;
+const plannedDatesBodySchema = z.object({
+  items: z
+    .array(
+      z.object({
+        order_id: z.uuid(),
+        /** "AAAA-MM-DD"; null volta ao automático (pela entrega). */
+        planned_date: z.iso.date().nullable(),
+        /** true = manda para o card "Para reorganizar". */
+        on_hold: z.boolean().optional(),
+      }),
+    )
+    .min(1)
+    .max(500),
+});
+
+type PlannedDateBody = z.infer<typeof plannedDateBodySchema>;
+type PlannedDatesBody = z.infer<typeof plannedDatesBodySchema>;
+type ProducedBody = z.infer<typeof producedBodySchema>;
 
 @Controller('production-orders')
 export class ProductionOrdersController {
   constructor(
     private readonly importOrders: ImportProductionOrdersUseCase,
     private readonly moveOrder: MoveProductionOrderUseCase,
+    private readonly transferOrder: TransferProductionOrderUseCase,
+    private readonly correctProduced: CorrectProducedQuantityUseCase,
+    private readonly planDay: PlanProductionOrdersDaysUseCase,
     private readonly registerProduction: RegisterProductionUseCase,
     @Inject(EnvService) private readonly env: EnvService,
   ) {}
@@ -208,6 +244,98 @@ export class ProductionOrdersController {
     }
 
     return { moved: true };
+  }
+
+  /** Move a OP para a fila de outra máquina (ajuste manual do PCP). */
+  @Patch(':id/machine')
+  @Roles('PCP')
+  async transfer(
+    @Param('id', new ZodValidationPipe(idParamSchema)) id: string,
+    @Body(new ZodValidationPipe(machineBodySchema)) body: MachineBody,
+  ) {
+    const result = await this.transferOrder.execute({
+      order_id: id,
+      machine_id: body.machine_id,
+      position: body.position,
+    });
+
+    if (result.isLeft()) {
+      throw toHttpException(result.value);
+    }
+
+    return {
+      order: ProductionOrderPresenter.toHTTP(
+        result.value.order,
+        todayIn(this.env.get('FACTORY_TIMEZONE')),
+      ),
+    };
+  }
+
+  /** Escolhe o dia em que a OP será feita (null = automático, pela entrega). */
+  @Patch(':id/planned-date')
+  @Roles('PCP')
+  async plan(
+    @Param('id', new ZodValidationPipe(idParamSchema)) id: string,
+    @Body(new ZodValidationPipe(plannedDateBodySchema)) body: PlannedDateBody,
+  ) {
+    const result = await this.planDay.execute({
+      items: [{ order_id: id, planned_date: body.planned_date }],
+    });
+
+    if (result.isLeft()) {
+      throw toHttpException(result.value);
+    }
+
+    return {
+      order: ProductionOrderPresenter.toHTTP(
+        result.value.orders[0],
+        todayIn(this.env.get('FACTORY_TIMEZONE')),
+      ),
+    };
+  }
+
+  /** Dia de várias OPs de uma vez (ex.: levar os atrasados para a semana). */
+  @Patch('planned-dates')
+  @Roles('PCP')
+  async planMany(
+    @Body(new ZodValidationPipe(plannedDatesBodySchema)) body: PlannedDatesBody,
+  ) {
+    const result = await this.planDay.execute({ items: body.items });
+
+    if (result.isLeft()) {
+      throw toHttpException(result.value);
+    }
+
+    return { planned: result.value.orders.length };
+  }
+
+  /** Corrige o realizado para um total (pode diminuir); recalcula saldo e tempo. */
+  @Put(':id/produced')
+  async correct(
+    @Param('id', new ZodValidationPipe(idParamSchema)) id: string,
+    @Body(new ZodValidationPipe(producedBodySchema)) body: ProducedBody,
+    @CurrentUser() current: UserPayload,
+  ) {
+    const result = await this.correctProduced.execute({
+      order_id: id,
+      produced_qty: body.produced_qty,
+      requester: {
+        user_id: current.sub,
+        role: current.role,
+        machine_id: current.machine_id,
+      },
+    });
+
+    if (result.isLeft()) {
+      throw toHttpException(result.value);
+    }
+
+    return {
+      order: ProductionOrderPresenter.toHTTP(
+        result.value.order,
+        todayIn(this.env.get('FACTORY_TIMEZONE')),
+      ),
+    };
   }
 
   @Post(':id/entries')

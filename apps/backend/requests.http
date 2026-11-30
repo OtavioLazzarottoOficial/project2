@@ -6,6 +6,7 @@
 @baseUrl = http://localhost:3000
 @token = {{login.response.body.access_token}}
 @machineId = {{machines.response.body.machines[0].id}}
+@otherMachineId = {{machines.response.body.machines[1].id}}
 
 ### Diagnóstico público
 GET {{baseUrl}}/connection
@@ -62,12 +63,54 @@ Content-Type: application/json
 
 { "position": 1 }
 
+### Sequência do dia digitada pelo PCP — as OPs trocam de lugar entre si; as demais não se movem
+PUT {{baseUrl}}/machines/{{machineId}}/queue/order
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "order_ids": ["{{queue.response.body.orders[2].id}}", "{{queue.response.body.orders[0].id}}", "{{queue.response.body.orders[1].id}}"] }
+
+### Mover OP para outra máquina (PCP) — vai para o fim da fila de destino; reimportar não desfaz
+PATCH {{baseUrl}}/production-orders/{{queue.response.body.orders[0].id}}/machine
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "machine_id": "{{otherMachineId}}" }
+
 ### Apontar produção — efeito: soma ao realizado da OP
 POST {{baseUrl}}/production-orders/{{queue.response.body.orders[0].id}}/entries
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "quantity": 10 }
+
+### Fazer a OP em outro dia (PCP) — null volta ao automático (pela entrega)
+PATCH {{baseUrl}}/production-orders/{{queue.response.body.orders[0].id}}/planned-date
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "planned_date": "2026-12-02" }
+
+### Dia de várias OPs de uma vez (PCP) — ex.: levar os atrasados para a semana
+PATCH {{baseUrl}}/production-orders/planned-dates
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "items": [{ "order_id": "{{queue.response.body.orders[0].id}}", "planned_date": "2026-12-03" }] }
+
+### Corrigir o realizado da OP para um total (pode diminuir) — saldo e tempo são recalculados
+PUT {{baseUrl}}/production-orders/{{queue.response.body.orders[0].id}}/produced
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "produced_qty": 800 }
+
+### Ok do PCP no lote da conferência (confirmed: false tira o ok)
+PUT {{baseUrl}}/lot-schedules/confirmation
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "line": "Linha dos montados", "lot": "1115", "confirmed": true }
 
 ### Mapa de Sequenciamento (PCP)
 GET {{baseUrl}}/machines/{{machineId}}/map?from=2026-11-01&to=2026-11-30

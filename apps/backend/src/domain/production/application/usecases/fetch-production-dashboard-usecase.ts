@@ -140,7 +140,9 @@ function summarizePlan(
       setup_seconds: setups[index],
       piece_seconds: order.piece_seconds,
       balance_qty: order.balance_qty,
-      due_date: order.due_date,
+      // Dia escolhido pelo PCP, quando houver, como no plano diário.
+      due_date: order.planned_date ?? order.due_date,
+      fixed: Boolean(order.planned_date),
     })),
     { start_date: reference_date, capacity_seconds },
   );

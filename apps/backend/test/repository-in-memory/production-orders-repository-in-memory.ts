@@ -14,6 +14,21 @@ export class ProductionOrdersRepositoryInMemory implements ProductionOrdersRepos
     return this.items.filter((item) => numbers.includes(item.number));
   }
 
+  async countByLot(): Promise<Map<string, { total: number; pending: number }>> {
+    const counts = new Map<string, { total: number; pending: number }>();
+
+    for (const item of this.items) {
+      const current = counts.get(item.lot) ?? { total: 0, pending: 0 };
+
+      counts.set(item.lot, {
+        total: current.total + 1,
+        pending: current.pending + (item.is_completed ? 0 : 1),
+      });
+    }
+
+    return counts;
+  }
+
   async findPendingByMachine(machine_id: string): Promise<ProductionOrder[]> {
     return this.items.filter(
       (item) => item.machine_id.toString() === machine_id && !item.is_completed,

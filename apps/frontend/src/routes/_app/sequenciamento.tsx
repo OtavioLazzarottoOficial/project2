@@ -14,6 +14,7 @@ import { DailyPlanTable } from '@/features/production/components/daily-plan-tabl
 import { MachineSelect } from '@/features/production/components/machine-select'
 import { QueueSummary } from '@/features/production/components/queue-summary'
 import { QueueTable } from '@/features/production/components/queue-table'
+import { ReorganizePanel } from '@/features/production/components/reorganize-panel'
 import { RegisterProductionDialog } from '@/features/production/components/register-production-dialog'
 import type { QueueOrder } from '@/features/production/production-api'
 import {
@@ -204,6 +205,10 @@ function SequencingPage() {
               </p>
             )}
           </div>
+
+          {visao !== 'entrega' && (
+            <ReorganizePanel orders={orders} referenceDate={queue.data.reference_date} />
+          )}
 
           {visao === 'cards' ? (
             <DailyPlanCards

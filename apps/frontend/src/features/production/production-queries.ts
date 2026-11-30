@@ -1,5 +1,5 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
-import { productionApi } from './production-api'
+import { type PlanDayItem, productionApi } from './production-api'
 
 export const productionKeys = {
   machines: ['machines'] as const,
@@ -76,12 +76,74 @@ export function useMoveOrder() {
   })
 }
 
+export function useReorderQueue() {
+  const invalidate = useInvalidateProduction()
+
+  return useMutation({
+    mutationFn: ({
+      machineId,
+      ...body
+    }: {
+      machineId: string
+      order_ids: string[]
+      pin?: { date: string; order_ids: string[] }
+    }) => productionApi.reorderQueue(machineId, body),
+    onSettled: invalidate,
+  })
+}
+
+export function useTransferOrder() {
+  const invalidate = useInvalidateProduction()
+
+  return useMutation({
+    mutationFn: ({
+      orderId,
+      machineId,
+      position,
+    }: {
+      orderId: string
+      machineId: string
+      position?: number
+    }) => productionApi.transferOrder(orderId, machineId, position),
+    onSettled: invalidate,
+  })
+}
+
 export function useRegisterProduction() {
   const invalidate = useInvalidateProduction()
 
   return useMutation({
     mutationFn: ({ orderId, quantity }: { orderId: string; quantity: number }) =>
       productionApi.registerProduction(orderId, quantity),
+    onSuccess: invalidate,
+  })
+}
+
+export function usePlanOrderDay() {
+  const invalidate = useInvalidateProduction()
+
+  return useMutation({
+    mutationFn: ({ orderId, plannedDate }: { orderId: string; plannedDate: string | null }) =>
+      productionApi.planOrderDay(orderId, plannedDate),
+    onSettled: invalidate,
+  })
+}
+
+export function usePlanOrderDays() {
+  const invalidate = useInvalidateProduction()
+
+  return useMutation({
+    mutationFn: (items: PlanDayItem[]) => productionApi.planOrderDays(items),
+    onSettled: invalidate,
+  })
+}
+
+export function useCorrectProduced() {
+  const invalidate = useInvalidateProduction()
+
+  return useMutation({
+    mutationFn: ({ orderId, producedQty }: { orderId: string; producedQty: number }) =>
+      productionApi.correctProduced(orderId, producedQty),
     onSuccess: invalidate,
   })
 }

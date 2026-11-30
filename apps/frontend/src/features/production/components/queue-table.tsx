@@ -16,6 +16,7 @@ import { type DayTotals, groupDaysByWeek, groupQueueByDay } from '../group-queue
 import type { QueueOrder } from '../production-api'
 import { useMoveOrder } from '../production-queries'
 import { PositionControls } from './position-controls'
+import { TransferOrderMenu, TransferredBadge } from './transfer-order-menu'
 import { LateBadge, PreviousActivityBadge } from './status-badges'
 
 interface QueueTableProps {
@@ -127,7 +128,12 @@ export function QueueTable({ orders, onRegister }: QueueTableProps) {
                         <TableCell className="whitespace-nowrap">
                           {formatCalendarDate(order.schedule_date)} - {order.lot}
                         </TableCell>
-                        <TableCell className="font-mono text-xs">{order.number}</TableCell>
+                        <TableCell className="font-mono text-xs">
+                          <div className="flex flex-col items-start gap-1">
+                            {order.number}
+                            <TransferredBadge order={order} />
+                          </div>
+                        </TableCell>
                         <TableCell className="max-w-56 truncate" title={order.component}>
                           {order.component}
                         </TableCell>
@@ -168,10 +174,13 @@ export function QueueTable({ orders, onRegister }: QueueTableProps) {
                           {formatClock(order.production_seconds)}
                         </TableCell>
                         <TableCell className="text-right">
-                          <Button size="sm" variant="outline" onClick={() => onRegister(order)}>
-                            <ClipboardCheckIcon aria-hidden />
-                            Apontar
-                          </Button>
+                          <div className="flex justify-end gap-1.5">
+                            <TransferOrderMenu order={order} />
+                            <Button size="sm" variant="outline" onClick={() => onRegister(order)}>
+                              <ClipboardCheckIcon aria-hidden />
+                              Apontar
+                            </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     )

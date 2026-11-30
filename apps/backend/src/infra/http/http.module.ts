@@ -15,6 +15,11 @@ import { ListImportedFilesUseCase } from '../../domain/production/application/us
 import { ListLotSchedulesUseCase } from '../../domain/production/application/usecases/list-lot-schedules-usecase.ts';
 import { ListMachinesUseCase } from '../../domain/production/application/usecases/list-machines-usecase.ts';
 import { MoveProductionOrderUseCase } from '../../domain/production/application/usecases/move-production-order-usecase.ts';
+import { ConfirmLotUseCase } from '../../domain/production/application/usecases/confirm-lot-usecase.ts';
+import { ReorderMachineQueueUseCase } from '../../domain/production/application/usecases/reorder-machine-queue-usecase.ts';
+import { PlanProductionOrdersDaysUseCase } from '../../domain/production/application/usecases/plan-production-orders-days-usecase.ts';
+import { CorrectProducedQuantityUseCase } from '../../domain/production/application/usecases/correct-produced-quantity-usecase.ts';
+import { TransferProductionOrderUseCase } from '../../domain/production/application/usecases/transfer-production-order-usecase.ts';
 import { RegisterProductionUseCase } from '../../domain/production/application/usecases/register-production-usecase.ts';
 import { RenameMachineUseCase } from '../../domain/production/application/usecases/rename-machine-usecase.ts';
 import { SequenceMachineOrdersUseCase } from '../../domain/production/application/usecases/sequence-machine-orders-usecase.ts';
@@ -58,6 +63,11 @@ import { UsersController } from './controllers/users.controller.ts';
     FetchMachineQueueUseCase,
     SequenceMachineOrdersUseCase,
     MoveProductionOrderUseCase,
+    TransferProductionOrderUseCase,
+    CorrectProducedQuantityUseCase,
+    PlanProductionOrdersDaysUseCase,
+    ReorderMachineQueueUseCase,
+    ConfirmLotUseCase,
     RegisterProductionUseCase,
     ImportProductionOrdersUseCase,
     FetchSequencingMapUseCase,

@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import z from 'zod';
@@ -15,6 +16,7 @@ import { FetchMachineQueueUseCase } from '../../../domain/production/application
 import { FetchSequencingMapUseCase } from '../../../domain/production/application/usecases/fetch-sequencing-map-usecase.ts';
 import { ListMachinesUseCase } from '../../../domain/production/application/usecases/list-machines-usecase.ts';
 import { RenameMachineUseCase } from '../../../domain/production/application/usecases/rename-machine-usecase.ts';
+import { ReorderMachineQueueUseCase } from '../../../domain/production/application/usecases/reorder-machine-queue-usecase.ts';
 import { SequenceMachineOrdersUseCase } from '../../../domain/production/application/usecases/sequence-machine-orders-usecase.ts';
 import { CurrentUser } from '../../auth/current-user-decorator.ts';
 import type { UserPayload } from '../../auth/jwt.strategy.ts';
@@ -33,7 +35,17 @@ const idParamSchema = z.uuid();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use AAAA-MM-DD.');
 const mapQuerySchema = z.object({ from: isoDate, to: isoDate });
 
+const queueOrderBodySchema = z.object({
+  /** OPs na nova ordem; ocupam as mesmas posições da fila que já tinham. */
+  order_ids: z.array(z.uuid()).min(1).max(500),
+  /** Fixa estas OPs no dia para que a ordem valha no plano por entrega. */
+  pin: z
+    .object({ date: z.iso.date(), order_ids: z.array(z.uuid()).max(500) })
+    .optional(),
+});
+
 type MachineBody = z.infer<typeof machineBodySchema>;
+type QueueOrderBody = z.infer<typeof queueOrderBodySchema>;
 type MapQuery = z.infer<typeof mapQuerySchema>;
 
 @Controller('machines')
@@ -44,6 +56,7 @@ export class MachinesController {
     private readonly renameMachine: RenameMachineUseCase,
     private readonly fetchQueue: FetchMachineQueueUseCase,
     private readonly sequenceOrders: SequenceMachineOrdersUseCase,
+    private readonly reorderQueue: ReorderMachineQueueUseCase,
     private readonly fetchMap: FetchSequencingMapUseCase,
     @Inject(EnvService) private readonly env: EnvService,
   ) {}
@@ -134,6 +147,31 @@ export class MachinesController {
     @Param('id', new ZodValidationPipe(idParamSchema)) id: string,
   ) {
     const result = await this.sequenceOrders.execute({ machine_id: id });
+
+    if (result.isLeft()) {
+      throw toHttpException(result.value);
+    }
+
+    return {
+      orders: ProductionOrderPresenter.queueToHTTP(
+        result.value.orders,
+        this.today(),
+      ),
+    };
+  }
+
+  /** Sequência digitada pelo PCP para um grupo de OPs (ex.: as de um dia). */
+  @Put(':id/queue/order')
+  @Roles('PCP')
+  async reorder(
+    @Param('id', new ZodValidationPipe(idParamSchema)) id: string,
+    @Body(new ZodValidationPipe(queueOrderBodySchema)) body: QueueOrderBody,
+  ) {
+    const result = await this.reorderQueue.execute({
+      machine_id: id,
+      order_ids: body.order_ids,
+      pin: body.pin,
+    });
 
     if (result.isLeft()) {
       throw toHttpException(result.value);

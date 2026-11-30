@@ -46,6 +46,13 @@ export class PrismaProductionOrderMapper {
         imported_file_id: raw.imported_file_id
           ? new UniqueEntityID(raw.imported_file_id)
           : null,
+        original_machine_id: raw.original_machine_id
+          ? new UniqueEntityID(raw.original_machine_id)
+          : null,
+        planned_date: raw.planned_date
+          ? calendarDateToDomain(raw.planned_date)
+          : null,
+        on_hold: raw.on_hold,
         created_at: raw.created_at,
         updated_at: raw.updated_at,
       },
@@ -82,6 +89,11 @@ export class PrismaProductionOrderMapper {
       piece_seconds: order.piece_seconds,
       sequence: order.sequence,
       imported_file_id: order.imported_file_id?.toString() ?? null,
+      original_machine_id: order.original_machine_id?.toString() ?? null,
+      planned_date: order.planned_date
+        ? calendarDateToPrisma(order.planned_date)
+        : null,
+      on_hold: order.on_hold,
       created_at: order.created_at,
       updated_at: order.updated_at,
     };

@@ -1,8 +1,19 @@
-import { Body, Controller, Get, HttpCode, Inject, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Post,
+  Put,
+} from '@nestjs/common';
 import z from 'zod';
+import { ConfirmLotUseCase } from '../../../domain/production/application/usecases/confirm-lot-usecase.ts';
 import { ImportLotSchedulesUseCase } from '../../../domain/production/application/usecases/import-lot-schedules-usecase.ts';
 import { ListLotSchedulesUseCase } from '../../../domain/production/application/usecases/list-lot-schedules-usecase.ts';
 import { SECTORS } from '../../../domain/production/enterprise/lot-schedule.ts';
+import { CurrentUser } from '../../auth/current-user-decorator.ts';
+import type { UserPayload } from '../../auth/jwt.strategy.ts';
 import { Roles } from '../../auth/roles.ts';
 import { parseLotSchedule } from '../../csv/parse-lot-schedule.ts';
 import { EnvService } from '../../env/env.service.ts';
@@ -18,13 +29,22 @@ const importBodySchema = z.object({
   file_name: z.string().trim().max(255).optional(),
 });
 
+const confirmationBodySchema = z.object({
+  line: z.string().trim().min(1).max(120),
+  lot: z.string().trim().min(1).max(40),
+  /** true = ok do PCP (joinha); false = tira o ok. */
+  confirmed: z.boolean(),
+});
+
 type ImportBody = z.infer<typeof importBodySchema>;
+type ConfirmationBody = z.infer<typeof confirmationBodySchema>;
 
 @Controller('lot-schedules')
 export class LotSchedulesController {
   constructor(
     private readonly importSchedules: ImportLotSchedulesUseCase,
     private readonly listSchedules: ListLotSchedulesUseCase,
+    private readonly confirmLot: ConfirmLotUseCase,
     @Inject(EnvService) private readonly env: EnvService,
   ) {}
 
@@ -51,7 +71,32 @@ export class LotSchedulesController {
         source_line: schedule.source_line,
         imported_at: schedule.imported_at.toISOString(),
       })),
+      confirmations: result.value.confirmations.map((confirmation) => ({
+        line: confirmation.line,
+        lot: confirmation.lot,
+        confirmed_at: confirmation.confirmed_at.toISOString(),
+      })),
+      lot_orders: result.value.lot_orders,
     };
+  }
+
+  /** Ok manual do PCP no lote (joinha) ou tira o ok. */
+  @Put('confirmation')
+  @Roles('PCP')
+  async confirm(
+    @Body(new ZodValidationPipe(confirmationBodySchema)) body: ConfirmationBody,
+    @CurrentUser() current: UserPayload,
+  ) {
+    const result = await this.confirmLot.execute({
+      ...body,
+      user_id: current.sub,
+    });
+
+    if (result.isLeft()) {
+      throw toHttpException(result.value);
+    }
+
+    return { confirmed: result.value.confirmation !== null };
   }
 
   /** Importa (ou reimporta) a planilha de uma linha, substituindo os lotes dela. */

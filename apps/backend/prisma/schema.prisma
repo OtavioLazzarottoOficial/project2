@@ -68,6 +68,13 @@ model ProductionOrder {
   sequence              Int
   /// Arquivo (PDF/CSV) que trouxe ou atualizou a OP por último.
   imported_file_id      String?   @db.Uuid
+  /// Máquina do ERP quando o PCP moveu a OP para outra máquina (null = sem troca).
+  /// Reimportar mantém a OP na máquina escolhida.
+  original_machine_id   String?   @db.Uuid
+  /// Dia escolhido pelo PCP para fazer a OP (substitui a entrega no plano diário).
+  planned_date          DateTime? @db.Date
+  /// OP separada no card "Para reorganizar": fora dos dias do plano até ganhar um dia.
+  on_hold               Boolean   @default(false)
   created_at            DateTime  @default(now()) @db.Timestamptz(3)
   updated_at            DateTime? @db.Timestamptz(3)
 
@@ -108,6 +115,19 @@ model ProductionEntry {
 
   @@index([order_id])
   @@map("production_entries")
+}
+
+/// "Ok" do PCP para um lote da planilha: a usinagem do lote está certa, mesmo
+/// que o sequenciamento ainda mostre saldo (ex.: faltou apontar).
+model LotConfirmation {
+  id           String   @id @db.Uuid
+  line         String
+  lot          String
+  confirmed_by String   @db.Uuid
+  confirmed_at DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([line, lot])
+  @@map("lot_confirmations")
 }
 
 /// Lote da planilha de PCP com o prazo de saída de cada setor.

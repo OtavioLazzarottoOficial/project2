@@ -1,5 +1,5 @@
-import { buildDailyPlan, buildLateDays } from './daily-plan'
-import type { LotSchedule } from './lot-schedules-api'
+import { buildDailyPlan, buildLateDays, isInDailyPlan } from './daily-plan'
+import { type LotExtras, lotKey, type LotSchedule } from './lot-schedules-api'
 import type { FactoryCapacity, Machine, QueueOrder } from './production-api'
 
 export interface MachineQueue {
@@ -19,6 +19,8 @@ export interface PlannedOrder {
 }
 
 export type LotStatus =
+  | 'confirmed' // ok dado pelo PCP (joinha), mesmo com saldo no sequenciamento
+  | 'completed' // o lote teve OPs e nenhuma está mais pendente nas máquinas
   | 'late' // o sequenciamento termina depois da data Usi da planilha
   | 'overdue' // há OPs do lote com entrega vencida (fora do plano)
   | 'divergent' // planilha diz "ok", mas ainda há OPs com saldo
@@ -48,6 +50,30 @@ export interface LotConference {
   machines: string[]
   /** Linhas da planilha do lote (prazos de todos os setores). */
   rows: LotSchedule[]
+  /** O PCP deu ok no lote. */
+  confirmed: boolean
+}
+
+/**
+ * Prazo da usinagem (coluna Usi da planilha) de cada lote: a data mais cedo
+ * entre as linhas do lote que ainda não saíram. Chave = número do lote.
+ */
+export function lotDeadlines(schedules: LotSchedule[]): Map<string, string> {
+  const deadlines = new Map<string, string>()
+
+  for (const schedule of schedules) {
+    const target = schedule.sectors.usinagem
+
+    if (target?.status !== 'DATE' || !target.date) continue
+
+    const current = deadlines.get(schedule.lot)
+
+    if (!current || target.date < current) {
+      deadlines.set(schedule.lot, target.date)
+    }
+  }
+
+  return deadlines
 }
 
 const DAY_MS = 86_400_000
@@ -59,7 +85,7 @@ export function planOrders(queues: MachineQueue[]): PlannedOrder[] {
   return queues.flatMap(({ machine, orders, reference_date, capacity }) => {
     const finishById = new Map<string, string>()
     const weeks = buildDailyPlan(
-      orders.filter((order) => !order.late),
+      orders.filter(isInDailyPlan),
       { start_date: reference_date, capacity_seconds: capacity.daily_seconds },
     )
 
@@ -92,6 +118,7 @@ export function planOrders(queues: MachineQueue[]): PlannedOrder[] {
 export function buildLotConference(
   schedules: LotSchedule[],
   queues: MachineQueue[],
+  extras: Partial<LotExtras> = {},
 ): LotConference[] {
   const planned = planOrders(queues)
   const byLot = new Map<string, PlannedOrder[]>()
@@ -133,8 +160,16 @@ export function buildLotConference(
     let status: LotStatus
     let days = 0
 
-    if (target_done) {
+    const confirmed = extras.confirmed?.has(lotKey(line, lot)) ?? false
+    const counts = extras.lotOrders?.get(lot)
+    const allProduced = orders.length === 0 && (counts?.total ?? 0) > 0
+
+    if (confirmed) {
+      status = 'confirmed'
+    } else if (target_done) {
       status = orders.length ? 'divergent' : 'done'
+    } else if (allProduced) {
+      status = 'completed'
     } else if (!deadline) {
       status = 'no_date'
     } else if (orders.length === 0) {
@@ -168,6 +203,7 @@ export function buildLotConference(
         a.localeCompare(b, 'pt-BR'),
       ),
       rows,
+      confirmed,
     })
   }
 

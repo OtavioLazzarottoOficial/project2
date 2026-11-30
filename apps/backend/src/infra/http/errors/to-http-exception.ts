@@ -17,6 +17,10 @@ import { InvalidPeriodError } from '../../../domain/production/application/error
 import { InvalidPositionError } from '../../../domain/production/application/errors/invalid-position-error.ts';
 import { MachineNameAlreadyInUseError } from '../../../domain/production/application/errors/machine-name-already-in-use-error.ts';
 import { MachineNotFoundError } from '../../../domain/production/application/errors/machine-not-found-error.ts';
+import { LotNotFoundError } from '../../../domain/production/application/errors/lot-not-found-error.ts';
+import { InvalidQueueOrderError } from '../../../domain/production/application/errors/invalid-queue-order-error.ts';
+import { InvalidPlannedDateError } from '../../../domain/production/application/errors/invalid-planned-date-error.ts';
+import { OrderAlreadyOnMachineError } from '../../../domain/production/application/errors/order-already-on-machine-error.ts';
 import { NotAllowedError } from '../../../domain/production/application/errors/not-allowed-error.ts';
 import { ProductionOrderCompletedError } from '../../../domain/production/application/errors/production-order-completed-error.ts';
 import { ProductionOrderNotFoundError } from '../../../domain/production/application/errors/production-order-not-found-error.ts';
@@ -43,6 +47,7 @@ export function toHttpException(error: Error): HttpException {
 
   if (
     error instanceof MachineNotFoundError ||
+    error instanceof LotNotFoundError ||
     error instanceof ImportedFileNotFoundError ||
     error instanceof ProductionOrderNotFoundError ||
     error instanceof UserNotFoundError
@@ -62,6 +67,9 @@ export function toHttpException(error: Error): HttpException {
     error instanceof InvalidUserError ||
     error instanceof InvalidMachineError ||
     error instanceof InvalidPositionError ||
+    error instanceof OrderAlreadyOnMachineError ||
+    error instanceof InvalidPlannedDateError ||
+    error instanceof InvalidQueueOrderError ||
     error instanceof InvalidPeriodError ||
     error instanceof InvalidProductionQuantityError
   ) {

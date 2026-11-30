@@ -26,6 +26,11 @@ export abstract class ProductionOrdersRepository {
   /** OPs com saldo de todas as máquinas, em qualquer ordem. */
   abstract findPending(): Promise<ProductionOrder[]>;
 
+  /** OPs por lote (todas as máquinas): total e quantas ainda têm saldo. */
+  abstract countByLot(): Promise<
+    Map<string, { total: number; pending: number }>
+  >;
+
   /** Peças apontadas por máquina no intervalo [from, to), chave = machine_id. */
   abstract sumProducedByMachineBetween(
     from: Date,

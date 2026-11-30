@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { makeQueueOrder } from '@/test/queue-order'
-import { buildLotConference, type MachineQueue } from './lot-conference'
+import { buildLotConference, lotDeadlines, type MachineQueue } from './lot-conference'
 import type { LotSchedule, SectorTarget } from './lot-schedules-api'
 
 const HOUR = 3600
@@ -43,7 +43,52 @@ function order(number: string, lot: string, hours: number, late = false) {
   })
 }
 
+describe('lotDeadlines', () => {
+  it('usa a data Usi mais cedo do lote e ignora "ok" e sem data', () => {
+    const deadlines = lotDeadlines([
+      schedule('1144', date('2026-12-04')),
+      schedule('1144', date('2026-12-02'), 'Outro produto'),
+      schedule('1145', done),
+      schedule('1146', unknown),
+    ])
+
+    expect([...deadlines]).toEqual([['1144', '2026-12-02']])
+  })
+})
+
 describe('buildLotConference', () => {
+  it('fica verde com o ok do PCP mesmo com saldo no sequenciamento', () => {
+    const [lot] = buildLotConference(
+      [schedule('1144', date('2026-12-01'))],
+      [queue('Artist B', [order('1', '1144', 12)])],
+      { confirmed: new Set(['Linha dos montados::1144']) },
+    )
+
+    expect(lot).toMatchObject({ status: 'confirmed', confirmed: true })
+  })
+
+  it('fica verde sozinho quando todas as OPs do lote já foram produzidas', () => {
+    const [produced, notImported] = buildLotConference(
+      [schedule('1144', date('2026-12-01')), schedule('1145', date('2026-12-02'))],
+      [queue('Artist B', [])],
+      { lotOrders: new Map([['1144', { total: 3, pending: 0 }]]) },
+    )
+
+    expect(produced.status).toBe('completed')
+    // Lote sem nenhuma OP importada não fica verde.
+    expect(notImported.status).toBe('no_orders')
+  })
+
+  it('considera o dia escolhido pelo PCP no término do lote', () => {
+    const moved = { ...order('1', '1144', 2), planned_date: '2026-12-04' }
+    const [lot] = buildLotConference(
+      [schedule('1144', date('2026-12-02'))],
+      [queue('Artist B', [moved])],
+    )
+
+    expect(lot).toMatchObject({ finish: '2026-12-04', status: 'late', days: 2 })
+  })
+
   it('usa o último dia entre todas as máquinas e compara com a data Usi', () => {
     const result = buildLotConference(
       [schedule('1201', date('2026-12-01')), schedule('1202', date('2026-12-01'))],
