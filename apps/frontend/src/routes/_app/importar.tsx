@@ -22,6 +22,7 @@ import { importErrorsSchema } from '@/features/production/production-api'
 import { type ImportInput, useImportOrders } from '@/features/production/production-queries'
 import { formatFileSize, selectImportFiles } from '@/features/production/select-import-files'
 import { ApiError, getErrorMessage } from '@/lib/api-client'
+import { CatalogImportSummary } from '@/features/products/components/catalog-import-summary'
 
 export const Route = createFileRoute('/_app/importar')({
   beforeLoad: ({ context }) => requireRole(context.auth, 'PCP'),
@@ -201,6 +202,9 @@ function ImportPage() {
                   </TableBody>
                 </Table>
               </div>
+            )}
+            {importOrders.data.catalog && (
+              <CatalogImportSummary catalog={importOrders.data.catalog} />
             )}
             <p className="mt-1">
               Próximo passo:{' '}

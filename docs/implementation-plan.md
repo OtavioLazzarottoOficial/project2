@@ -16,6 +16,7 @@ PCP importa o CSV de OPs, sequencia e imprime o mapa; operador vê a fila da má
 | T-006 | Fila da máquina e apontamento | RF-007, RF-008, RN-011, CA-006, CA-007 | T-002, T-005 | testes de caso de uso + HTTP | concluída |
 | T-007 | Mapa de Sequenciamento e resumos | RF-009, CA-008 | T-004 | totais iguais ao PDF | concluída (serraria: ver questão em aberto) |
 | T-008 | Frontend: login, importação, máquinas, fila/sequência (PCP), fila do operador, mapa imprimível, usuários | RF-001..RF-009, RNF-001, RNF-002 | T-002..T-007 | fluxo completo verificado no navegador | concluída |
+| T-009 | Cadastro de produtos e peças (domínio, Prisma, rotas `/products`, telas `/produtos`) | RF-010 | T-003 | testes de caso de uso, E2E HTTP e integração em PostgreSQL isolado | concluída |
 
 ## Acompanhamento
 
@@ -30,3 +31,9 @@ Pendências conhecidas:
 
 - Conflito concorrente de e-mail ou nome de máquina único (dois cadastros simultâneos) gera erro 500 em vez de 409; a verificação prévia cobre o uso normal.
 - O token vale 12 h; mudanças de papel, máquina ou desativação só valem no próximo login.
+
+Verificação de 09/12/2026 (T-009, cadastro de produtos):
+
+- Backend: 20 testes de caso de uso de produtos, 3 E2E HTTP (CRUD, 400/404/409, 403 operador, 401) e um teste de integração no PostgreSQL num banco temporário (gravar, editar mantendo o id da peça, código repetido, excluir), apagado em seguida. Migration `products` aplicada no banco de desenvolvimento.
+- Frontend: testes do rascunho do produto; typecheck e lint sem avisos. As telas não foram conferidas no navegador.
+- Pendência: dois cadastros simultâneos com o mesmo código geram 500 em vez de 409 (mesmo caso do e-mail e do nome de máquina).

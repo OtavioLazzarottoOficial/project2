@@ -35,7 +35,7 @@ describe('DailyPlanCards', () => {
         <DailyPlanCards
           orders={[
             makeQueueOrder('111', '2026-11-23', { product: 'OP atrasada', late: true }),
-            makeQueueOrder('222', '2026-12-02', { product: 'OP em dia' }),
+            makeQueueOrder('222', '2026-11-30', { product: 'OP em dia' }),
           ]}
           referenceDate="2026-11-30"
           capacity={{ daily_hours: 8.8, efficiency: 0.8, daily_seconds: 25_344 }}
@@ -46,6 +46,10 @@ describe('DailyPlanCards', () => {
 
     const late = screen.getByRole('region', { name: 'Sequenciamento atrasado' })
 
+    // Faixa compacta: os dias atrasados só aparecem ao abrir.
+    expect(within(late).getByText('1 OP(s) atrasada(s)')).toBeInTheDocument()
+    expect(within(late).queryByText('7 dias de atraso')).not.toBeInTheDocument()
+    fireEvent.click(within(late).getByRole('button', { name: /Ver dias/ }))
     expect(within(late).getByText('7 dias de atraso')).toBeInTheDocument()
 
     fireEvent.click(
@@ -68,7 +72,8 @@ describe('DailyPlanCards', () => {
 
     expect(within(lateDialog).getByText('Atrasado há 7 dias')).toBeInTheDocument()
     expect(within(lateDialog).getByText('OP atrasada')).toBeInTheDocument()
-    expect(within(lateDialog).getByText('Entrega vencida')).toBeInTheDocument()
+    expect(within(lateDialog).getByText('Devia sair')).toBeInTheDocument()
+    expect(within(lateDialog).getByText(/7 dias de atraso ·/)).toBeInTheDocument()
   })
 
   it('encaixa os atrasados nas horas livres ao ligar o botão, mantendo o card de atraso', () => {
@@ -83,12 +88,13 @@ describe('DailyPlanCards', () => {
       </QueryClientProvider>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Encaixar atrasados nas horas livres' }))
+    fireEvent.click(screen.getByRole('button', { name: /Simular encaixe/ }))
 
     const late = screen.getByRole('region', { name: 'Sequenciamento atrasado' })
 
-    expect(within(late).getByText(/Encaixe: 30\/11/)).toBeInTheDocument()
-    expect(screen.getByText(/de atrasados \(1 OP\)/)).toBeInTheDocument()
+    expect(within(late).getByText('Encaixe: 1 de 1 OP(s)')).toBeInTheDocument()
+    // O card do dia mostra a OP atrasada encaixada nele.
+    expect(screen.getByText(/1 atrasada\(s\)/)).toBeInTheDocument()
 
     fireEvent.click(
       screen.getByRole('button', { name: 'Ver sequenciamento de Segunda-feira, 30/11/2026' }),

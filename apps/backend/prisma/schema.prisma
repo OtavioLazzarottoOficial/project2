@@ -37,8 +37,11 @@ model Machine {
   created_at DateTime  @default(now()) @db.Timestamptz(3)
   updated_at DateTime? @db.Timestamptz(3)
 
-  users  User[]
-  orders ProductionOrder[]
+  users              User[]
+  orders             ProductionOrder[]
+  process_times      ProcessTime[]
+  day_notes          DayNote[]
+  product_components ProductComponent[]
 
   @@map("machines")
 }
@@ -68,6 +71,15 @@ model ProductionOrder {
   sequence              Int
   /// Arquivo (PDF/CSV) que trouxe ou atualizou a OP por último.
   imported_file_id      String?   @db.Uuid
+  /// Máquina do ERP quando o PCP moveu a OP para outra máquina (null = sem troca).
+  /// Reimportar mantém a OP na máquina escolhida.
+  original_machine_id   String?   @db.Uuid
+  /// Dia escolhido pelo PCP para fazer a OP (substitui a entrega no plano diário).
+  planned_date          DateTime? @db.Date
+  /// OP separada no card "Para reorganizar": fora dos dias do plano até ganhar um dia.
+  on_hold               Boolean   @default(false)
+  /// Tempos (setup, peça, pç/ciclo) ajustados pelo PCP: reimportar não sobrescreve.
+  times_overridden      Boolean   @default(false)
   created_at            DateTime  @default(now()) @db.Timestamptz(3)
   updated_at            DateTime? @db.Timestamptz(3)
 
@@ -78,6 +90,52 @@ model ProductionOrder {
   @@index([machine_id, due_date])
   @@index([imported_file_id])
   @@map("production_orders")
+}
+
+/// Banco de tempos do PCP: setup e ciclo medidos (ou ajustados) por componente
+/// em cada máquina. Tempo por peça = ciclo ÷ peças por ciclo.
+model ProcessTime {
+  id               String    @id @db.Uuid
+  machine_id       String    @db.Uuid
+  /// Código do componente (texto antes de " - ", ex.: "734224").
+  component_code   String
+  component        String
+  setup_seconds    Float
+  cycle_seconds    Float
+  pieces_per_cycle Int
+  /// MANUAL (digitado) ou CRONOMETRADO (medido na máquina).
+  source           String
+  notes            String?
+  updated_by       String    @db.Uuid
+  created_at       DateTime  @default(now()) @db.Timestamptz(3)
+  updated_at       DateTime? @db.Timestamptz(3)
+
+  machine Machine @relation(fields: [machine_id], references: [id], onDelete: Cascade)
+
+  @@unique([machine_id, component_code])
+  @@map("process_times")
+}
+
+/// Observação do PCP sobre o sequenciamento de um dia numa máquina
+/// (ex.: "faltou a peça X", "veio material a mais"), com OPs relacionadas.
+model DayNote {
+  id          String    @id @db.Uuid
+  machine_id  String    @db.Uuid
+  date        DateTime  @db.Date
+  /// FALTA, SOBRA ou OBS.
+  kind        String
+  text        String
+  /// OPs relacionadas à observação.
+  order_ids   String[]  @db.Uuid
+  author_id   String    @db.Uuid
+  author_name String
+  created_at  DateTime  @default(now()) @db.Timestamptz(3)
+  updated_at  DateTime? @db.Timestamptz(3)
+
+  machine Machine @relation(fields: [machine_id], references: [id], onDelete: Cascade)
+
+  @@index([machine_id, date])
+  @@map("day_notes")
 }
 
 /// Arquivo importado. Excluí-lo apaga as OPs que pertencem a ele.
@@ -108,4 +166,80 @@ model ProductionEntry {
 
   @@index([order_id])
   @@map("production_entries")
+}
+
+/// "Ok" do PCP para um lote da planilha: a usinagem do lote está certa, mesmo
+/// que o sequenciamento ainda mostre saldo (ex.: faltou apontar).
+model LotConfirmation {
+  id           String   @id @db.Uuid
+  line         String
+  lot          String
+  confirmed_by String   @db.Uuid
+  confirmed_at DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([line, lot])
+  @@map("lot_confirmations")
+}
+
+/// Lote da planilha de PCP com o prazo de saída de cada setor.
+/// Cada planilha é uma linha de produção; reimportar substitui os lotes dela.
+model LotSchedule {
+  id          String   @id @db.Uuid
+  line        String
+  lot         String
+  product     String
+  quantity    Int?
+  /// Por setor (otm, pre_corte, usinagem, lixacao, montagem, pintura,
+  /// embalagem): { status: DONE | DATE | UNKNOWN, date: "AAAA-MM-DD" | null, raw }.
+  sectors     Json
+  source_line Int
+  imported_at DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([line])
+  @@index([lot])
+  @@map("lot_schedules")
+}
+
+/// Produto cadastrado pelo PCP (ex.: "9685A - Cômoda 6 Gavetas Grain Montauk").
+model Product {
+  id         String    @id @db.Uuid
+  code       String    @unique
+  name       String
+  active     Boolean   @default(true)
+  created_at DateTime  @default(now()) @db.Timestamptz(3)
+  updated_at DateTime? @db.Timestamptz(3)
+
+  components ProductComponent[]
+
+  @@map("products")
+}
+
+/// Peça do produto feita numa máquina, com os tempos. Uma peça que passa por
+/// duas máquinas tem uma linha por máquina. Tempos em segundos.
+model ProductComponent {
+  id                   String  @id @db.Uuid
+  product_id           String  @db.Uuid
+  /// Ordem da peça na lista do produto.
+  position             Int
+  component_code       String
+  component            String
+  length_mm            Float
+  width_mm             Float
+  thickness_mm         Float
+  /// Vazio quando a peça veio da importação sem a quantidade do lote.
+  quantity_per_product Int?
+  gauge                String?
+  machine_id           String  @db.Uuid
+  setup_seconds        Float
+  piece_seconds        Float
+  pieces_per_cycle     Int
+  /// Motivo para o PCP conferir a peça (cadastro automático pela importação).
+  review_note          String?
+
+  product Product @relation(fields: [product_id], references: [id], onDelete: Cascade)
+  machine Machine @relation(fields: [machine_id], references: [id], onDelete: Restrict)
+
+  @@unique([product_id, component_code, machine_id])
+  @@index([machine_id])
+  @@map("product_components")
 }

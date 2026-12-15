@@ -201,4 +201,74 @@ describe('Importar OPs (RF-004)', () => {
     expect(existing.sequence).toBe(3);
     expect(orders.items.find((o) => o.number === '999')?.sequence).toBe(4);
   });
+
+  it('mesma OP em datas diferentes na máquina vira passagens (OP e OP-2)', async () => {
+    // Como no mapa da Furadeira F400: a 2ª operação vem antes no arquivo.
+    const csv = [
+      HEADER,
+      csvRow({ op: '42048360', data_entrega: '03/12/2026', atv_anterior: '0' }),
+      csvRow({ op: '42048360', data_entrega: '30/11/2026', atv_anterior: '0' }),
+    ].join('\n');
+
+    const first = await sut.execute({ rows: parseCsv(csv) });
+
+    expect(first.value).toMatchObject({ created: 2, updated: 0 });
+    expect(orders.items.map((o) => [o.number, o.due_date])).toEqual([
+      ['42048360-2', '2026-12-03'],
+      ['42048360', '2026-11-30'],
+    ]);
+
+    // Reimportar o mesmo arquivo atualiza as duas passagens.
+    const again = await sut.execute({ rows: parseCsv(csv) });
+
+    expect(again.value).toMatchObject({ created: 0, updated: 2 });
+    expect(orders.items).toHaveLength(2);
+  });
+
+  it('quando a 1ª passagem concluída sai do relatório, a linha vai para a 2ª', async () => {
+    const machine = makeMachine({ name: 'PO CNC Bacci Jet 798' });
+    const done = makeProductionOrder({
+      number: '42048360',
+      machine_id: machine.id,
+      required_qty: 56,
+      produced_qty: 56,
+    });
+    const second = makeProductionOrder({
+      number: '42048360-2',
+      machine_id: machine.id,
+      required_qty: 56,
+      produced_qty: 0,
+    });
+
+    machines.items.push(machine);
+    orders.items.push(done, second);
+
+    const csv = [
+      HEADER,
+      csvRow({ op: '42048360', data_entrega: '04/12/2026' }),
+    ].join('\n');
+    const result = await sut.execute({ rows: parseCsv(csv) });
+
+    expect(result.value).toMatchObject({ created: 0, updated: 1 });
+    expect(second.due_date).toBe('2026-12-04');
+    expect(done.produced_qty).toBe(56);
+  });
+
+  it('a mesma OP em outra máquina no mesmo envio continua sendo erro', async () => {
+    const csv = [
+      HEADER,
+      csvRow({ op: '42048360' }),
+      csvRow({ op: '42048360', maquina: 'PO Furadeira Automatica F400-as' }),
+    ].join('\n');
+    const result = await sut.execute({ rows: parseCsv(csv) });
+
+    expect(result.value).toBeInstanceOf(ImportValidationError);
+    expect((result.value as ImportValidationError).errors).toEqual([
+      expect.objectContaining({
+        line: 3,
+        field: 'op',
+        message: 'A OP 42048360 já aparece na linha 2.',
+      }),
+    ]);
+  });
 });

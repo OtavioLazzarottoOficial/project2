@@ -1,10 +1,13 @@
 import {
   CalendarClockIcon,
+  CalendarCheck2Icon,
   CogIcon,
   FileSpreadsheetIcon,
   LayoutDashboardIcon,
   ListOrderedIcon,
+  PackageIcon,
   PrinterIcon,
+  TimerIcon,
   UsersIcon,
   type LucideIcon,
 } from 'lucide-react'
@@ -35,6 +38,7 @@ export const navigation: NavGroup[] = [
       { title: 'Painel', to: '/painel', icon: LayoutDashboardIcon, roles: ['PCP'] },
       { title: 'Sequenciamento', to: '/sequenciamento', icon: ListOrderedIcon, roles: ['PCP'] },
       { title: 'Minha fila', to: '/fila', icon: CalendarClockIcon, roles: ['OPERADOR'] },
+      { title: 'Conferência de lotes', to: '/lotes', icon: CalendarCheck2Icon, roles: ['PCP'] },
       { title: 'Mapa de sequenciamento', to: '/mapa', icon: PrinterIcon, roles: ['PCP'] },
       { title: 'Importar OPs', to: '/importar', icon: FileSpreadsheetIcon, roles: ['PCP'] },
     ],
@@ -42,7 +46,9 @@ export const navigation: NavGroup[] = [
   {
     label: 'Cadastros',
     items: [
+      { title: 'Produtos', to: '/produtos', icon: PackageIcon, roles: ['PCP'] },
       { title: 'Máquinas', to: '/maquinas', icon: CogIcon, roles: ['PCP'] },
+      { title: 'Banco de tempos', to: '/tempos', icon: TimerIcon, roles: ['PCP'] },
       { title: 'Usuários', to: '/usuarios', icon: UsersIcon, roles: ['PCP'] },
     ],
   },

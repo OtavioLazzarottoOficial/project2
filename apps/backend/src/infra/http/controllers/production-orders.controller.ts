@@ -2,11 +2,14 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   HttpCode,
   Inject,
+  Logger,
   Param,
   Patch,
   Post,
+  Put,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
@@ -21,6 +24,16 @@ import {
   type ImportRow,
 } from '../../../domain/production/application/usecases/import-production-orders-usecase.ts';
 import { MoveProductionOrderUseCase } from '../../../domain/production/application/usecases/move-production-order-usecase.ts';
+import { PlanProductionOrdersDaysUseCase } from '../../../domain/production/application/usecases/plan-production-orders-days-usecase.ts';
+import {
+  CreateProductionOrderUseCase,
+  DeleteManualProductionOrderUseCase,
+} from '../../../domain/production/application/usecases/create-production-order-usecase.ts';
+import { UpdateOrderTimesUseCase } from '../../../domain/production/application/usecases/update-order-times-usecase.ts';
+import { CorrectProducedQuantityUseCase } from '../../../domain/production/application/usecases/correct-produced-quantity-usecase.ts';
+import { TransferProductionOrderUseCase } from '../../../domain/production/application/usecases/transfer-production-order-usecase.ts';
+import { CompleteProductCatalogUseCase } from '../../../domain/production/application/usecases/complete-product-catalog-usecase.ts';
+import type { ProductionOrder } from '../../../domain/production/enterprise/production-order.ts';
 import { RegisterProductionUseCase } from '../../../domain/production/application/usecases/register-production-usecase.ts';
 import { CurrentUser } from '../../auth/current-user-decorator.ts';
 import type { UserPayload } from '../../auth/jwt.strategy.ts';
@@ -36,6 +49,7 @@ import { toHttpException } from '../errors/to-http-exception.ts';
 import { todayIn } from '../factory-date.ts';
 import { ZodValidationPipe } from '../pipes/zod-validation-pipe.ts';
 import { ProductionOrderPresenter } from '../presenters/production-order-presenter.ts';
+import { processTimeValuesSchema } from './process-times.controller.ts';
 
 const importBodySchema = z.object({
   /** Conteúdo do arquivo CSV já decodificado pelo navegador. */
@@ -45,7 +59,39 @@ const importBodySchema = z.object({
 });
 
 const positionBodySchema = z.object({ position: z.number().int().min(1) });
+const machineBodySchema = z.object({
+  machine_id: z.uuid(),
+  /** Posição na fila de destino; sem valor vai para o fim. */
+  position: z.number().int().min(1).optional(),
+});
 const entryBodySchema = z.object({ quantity: z.number().int().positive() });
+const plannedDateBodySchema = z.object({
+  /** "AAAA-MM-DD"; null volta ao automático (pela entrega). */
+  planned_date: z.iso.date().nullable(),
+});
+const isoDate = z.iso.date();
+const createBodySchema = z.object({
+  machine_id: z.uuid(),
+  number: z.string().trim().min(1).max(40),
+  product: z.string().trim().min(1).max(255),
+  lot: z.string().trim().min(1).max(40),
+  component: z.string().trim().min(1).max(255),
+  dimensions: z.string().trim().min(1).max(60),
+  gauge: z.string().trim().max(120).nullable().optional(),
+  informed_area_m2: z.number().min(0).nullable().optional(),
+  schedule_date: isoDate,
+  due_date: isoDate,
+  required_qty: z.number().int().positive(),
+  previous_activity_qty: z.number().int().min(0),
+  pieces_per_cycle: z.number().int().min(1),
+  setup_seconds: z.number().min(0).max(86_400),
+  piece_seconds: z.number().min(0).max(86_400),
+});
+const timesBodySchema = processTimeValuesSchema.extend({
+  apply_to_same_component: z.boolean(),
+  save_to_library: z.boolean(),
+});
+const producedBodySchema = z.object({ produced_qty: z.number().int().min(0) });
 const idParamSchema = z.uuid();
 
 /** Um mapa por máquina; os PDFs do ERP têm algumas centenas de kB. */
@@ -60,16 +106,79 @@ interface UploadedPdf {
 
 type ImportBody = z.infer<typeof importBodySchema>;
 type PositionBody = z.infer<typeof positionBodySchema>;
+type MachineBody = z.infer<typeof machineBodySchema>;
 type EntryBody = z.infer<typeof entryBodySchema>;
+const plannedDatesBodySchema = z.object({
+  items: z
+    .array(
+      z.object({
+        order_id: z.uuid(),
+        /** "AAAA-MM-DD"; null volta ao automático (pela entrega). */
+        planned_date: z.iso.date().nullable(),
+        /** true = manda para o card "Para reorganizar". */
+        on_hold: z.boolean().optional(),
+      }),
+    )
+    .min(1)
+    .max(500),
+});
+
+type PlannedDateBody = z.infer<typeof plannedDateBodySchema>;
+type PlannedDatesBody = z.infer<typeof plannedDatesBodySchema>;
+type CreateBody = z.infer<typeof createBodySchema>;
+type TimesBody = z.infer<typeof timesBodySchema>;
+type ProducedBody = z.infer<typeof producedBodySchema>;
 
 @Controller('production-orders')
 export class ProductionOrdersController {
+  private readonly logger = new Logger(ProductionOrdersController.name);
+
   constructor(
     private readonly importOrders: ImportProductionOrdersUseCase,
     private readonly moveOrder: MoveProductionOrderUseCase,
+    private readonly transferOrder: TransferProductionOrderUseCase,
+    private readonly correctProduced: CorrectProducedQuantityUseCase,
+    private readonly updateTimes: UpdateOrderTimesUseCase,
+    private readonly createOrder: CreateProductionOrderUseCase,
+    private readonly deleteManualOrder: DeleteManualProductionOrderUseCase,
+    private readonly planDay: PlanProductionOrdersDaysUseCase,
     private readonly registerProduction: RegisterProductionUseCase,
+    private readonly completeCatalog: CompleteProductCatalogUseCase,
     @Inject(EnvService) private readonly env: EnvService,
   ) {}
+
+  /** OP digitada pelo PCP (sem PDF/CSV); entra no fim da fila da máquina. */
+  @Post()
+  @Roles('PCP')
+  async create(
+    @Body(new ZodValidationPipe(createBodySchema)) body: CreateBody,
+  ) {
+    const result = await this.createOrder.execute({
+      ...body,
+      gauge: body.gauge || null,
+      informed_area_m2: body.informed_area_m2 ?? null,
+    });
+
+    if (result.isLeft()) throw toHttpException(result.value);
+
+    return {
+      order: ProductionOrderPresenter.toHTTP(
+        result.value.order,
+        todayIn(this.env.get('FACTORY_TIMEZONE')),
+      ),
+    };
+  }
+
+  /** Exclui uma OP digitada na mão e sem apontamento. */
+  @Delete(':id')
+  @Roles('PCP')
+  async remove(@Param('id', new ZodValidationPipe(idParamSchema)) id: string) {
+    const result = await this.deleteManualOrder.execute(id);
+
+    if (result.isLeft()) throw toHttpException(result.value);
+
+    return { deleted: true };
+  }
 
   @Post('import')
   @HttpCode(200)
@@ -86,9 +195,26 @@ export class ProductionOrdersController {
       throw toHttpException(result.value);
     }
 
-    const { created, updated, machines_created } = result.value;
+    const { created, updated, machines_created, orders } = result.value;
+    const catalog = await this.productCatalogFrom(orders);
 
-    return { created, updated, machines_created };
+    return { created, updated, machines_created, catalog };
+  }
+
+  /**
+   * Completa o cadastro de produtos com as OPs importadas. As OPs já estão
+   * gravadas: uma falha aqui não desfaz a importação.
+   */
+  private async productCatalogFrom(orders: ProductionOrder[]) {
+    try {
+      const result = await this.completeCatalog.execute({ orders });
+
+      return result.value;
+    } catch (error) {
+      this.logger.error('Falha ao completar o cadastro de produtos', error);
+
+      return null;
+    }
   }
 
   /**
@@ -187,9 +313,10 @@ export class ProductionOrdersController {
       throw toHttpException(result.value);
     }
 
-    const { created, updated, machines_created } = result.value;
+    const { created, updated, machines_created, orders } = result.value;
+    const catalog = await this.productCatalogFrom(orders);
 
-    return { created, updated, machines_created, files: summaries };
+    return { created, updated, machines_created, files: summaries, catalog };
   }
 
   @Patch(':id/position')
@@ -208,6 +335,121 @@ export class ProductionOrdersController {
     }
 
     return { moved: true };
+  }
+
+  /** Move a OP para a fila de outra máquina (ajuste manual do PCP). */
+  @Patch(':id/machine')
+  @Roles('PCP')
+  async transfer(
+    @Param('id', new ZodValidationPipe(idParamSchema)) id: string,
+    @Body(new ZodValidationPipe(machineBodySchema)) body: MachineBody,
+  ) {
+    const result = await this.transferOrder.execute({
+      order_id: id,
+      machine_id: body.machine_id,
+      position: body.position,
+    });
+
+    if (result.isLeft()) {
+      throw toHttpException(result.value);
+    }
+
+    return {
+      order: ProductionOrderPresenter.toHTTP(
+        result.value.order,
+        todayIn(this.env.get('FACTORY_TIMEZONE')),
+      ),
+    };
+  }
+
+  /** Escolhe o dia em que a OP será feita (null = automático, pela entrega). */
+  @Patch(':id/planned-date')
+  @Roles('PCP')
+  async plan(
+    @Param('id', new ZodValidationPipe(idParamSchema)) id: string,
+    @Body(new ZodValidationPipe(plannedDateBodySchema)) body: PlannedDateBody,
+  ) {
+    const result = await this.planDay.execute({
+      items: [{ order_id: id, planned_date: body.planned_date }],
+    });
+
+    if (result.isLeft()) {
+      throw toHttpException(result.value);
+    }
+
+    return {
+      order: ProductionOrderPresenter.toHTTP(
+        result.value.orders[0],
+        todayIn(this.env.get('FACTORY_TIMEZONE')),
+      ),
+    };
+  }
+
+  /** Dia de várias OPs de uma vez (ex.: levar os atrasados para a semana). */
+  @Patch('planned-dates')
+  @Roles('PCP')
+  async planMany(
+    @Body(new ZodValidationPipe(plannedDatesBodySchema)) body: PlannedDatesBody,
+  ) {
+    const result = await this.planDay.execute({ items: body.items });
+
+    if (result.isLeft()) {
+      throw toHttpException(result.value);
+    }
+
+    return { planned: result.value.orders.length };
+  }
+
+  /** Ajusta setup, ciclo e peças por ciclo da OP (e, opcionalmente, o banco de tempos). */
+  @Patch(':id/times')
+  @Roles('PCP')
+  async times(
+    @Param('id', new ZodValidationPipe(idParamSchema)) id: string,
+    @Body(new ZodValidationPipe(timesBodySchema)) body: TimesBody,
+    @CurrentUser() current: UserPayload,
+  ) {
+    const result = await this.updateTimes.execute({
+      ...body,
+      notes: body.notes ?? null,
+      order_id: id,
+      user_id: current.sub,
+    });
+
+    if (result.isLeft()) throw toHttpException(result.value);
+
+    return {
+      updated: result.value.orders.length,
+      saved_to_library: result.value.process_time !== null,
+    };
+  }
+
+  /** Corrige o realizado para um total (pode diminuir); recalcula saldo e tempo. */
+  @Put(':id/produced')
+  async correct(
+    @Param('id', new ZodValidationPipe(idParamSchema)) id: string,
+    @Body(new ZodValidationPipe(producedBodySchema)) body: ProducedBody,
+    @CurrentUser() current: UserPayload,
+  ) {
+    const result = await this.correctProduced.execute({
+      order_id: id,
+      produced_qty: body.produced_qty,
+      requester: {
+        user_id: current.sub,
+        role: current.role,
+        machine_id: current.machine_id,
+      },
+    });
+
+    if (result.isLeft()) {
+      throw toHttpException(result.value);
+    }
+
+    return {
+      order: ProductionOrderPresenter.toHTTP(
+        result.value.order,
+        todayIn(this.env.get('FACTORY_TIMEZONE')),
+      ),
+    };
   }
 
   @Post(':id/entries')

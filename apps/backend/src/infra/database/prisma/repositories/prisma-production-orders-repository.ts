@@ -24,6 +24,16 @@ export class PrismaProductionOrdersRepository implements ProductionOrdersReposit
     return raws.map((raw) => PrismaProductionOrderMapper.toDomain(raw));
   }
 
+  async findManyByLots(lots: string[]): Promise<ProductionOrder[]> {
+    if (lots.length === 0) return [];
+
+    const raws = await this.prisma.productionOrder.findMany({
+      where: { lot: { in: lots } },
+    });
+
+    return raws.map((raw) => PrismaProductionOrderMapper.toDomain(raw));
+  }
+
   async findPendingByMachine(machine_id: string): Promise<ProductionOrder[]> {
     const raws = await this.prisma.productionOrder.findMany({
       where: {
@@ -77,6 +87,32 @@ export class PrismaProductionOrdersRepository implements ProductionOrdersReposit
     });
 
     return raws.map((raw) => PrismaProductionOrderMapper.toDomain(raw));
+  }
+
+  async countByLot(): Promise<Map<string, { total: number; pending: number }>> {
+    const [all, pending] = await Promise.all([
+      this.prisma.productionOrder.groupBy({
+        by: ['lot'],
+        _count: { _all: true },
+      }),
+      this.prisma.productionOrder.groupBy({
+        by: ['lot'],
+        where: {
+          produced_qty: { lt: this.prisma.productionOrder.fields.required_qty },
+        },
+        _count: { _all: true },
+      }),
+    ]);
+    const pendingByLot = new Map(
+      pending.map((group) => [group.lot, group._count._all]),
+    );
+
+    return new Map(
+      all.map((group) => [
+        group.lot,
+        { total: group._count._all, pending: pendingByLot.get(group.lot) ?? 0 },
+      ]),
+    );
   }
 
   async sumProducedByMachineBetween(

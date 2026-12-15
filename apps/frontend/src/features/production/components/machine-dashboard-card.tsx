@@ -1,6 +1,6 @@
 import { formatCalendarDate, formatDuration, formatNumber } from '@repo/shared/format'
 import { Link } from '@tanstack/react-router'
-import { AlertTriangleIcon, ArrowRightIcon, CheckCircle2Icon } from 'lucide-react'
+import { ArrowRightIcon, ChevronDownIcon, TriangleAlertIcon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -28,185 +28,150 @@ function Progress({ value, label }: { value: number; label: string }) {
         'h-2 w-full appearance-none overflow-hidden rounded-full bg-muted',
         '[&::-webkit-progress-bar]:bg-muted',
         value >= 100
-          ? '[&::-moz-progress-bar]:bg-emerald-600 [&::-webkit-progress-value]:bg-emerald-600'
+          ? '[&::-moz-progress-bar]:bg-ok [&::-webkit-progress-value]:bg-ok'
           : '[&::-moz-progress-bar]:bg-primary [&::-webkit-progress-value]:bg-primary',
       )}
     />
   )
 }
 
-function Stat({
-  label,
-  value,
-  hint,
-  alert,
-}: {
-  label: string
-  value: string
-  hint?: string
-  alert?: boolean
-}) {
+function Detail({ label, value, alert }: { label: string; value: string; alert?: boolean }) {
   return (
-    <div className="rounded-md border bg-background p-2" title={hint}>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd
-        className={cn(
-          'text-base font-semibold tabular-nums',
-          alert && 'text-red-600 dark:text-red-400',
-        )}
-      >
-        {value}
-      </dd>
+    <div className="flex justify-between gap-2">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className={cn('tabular-nums', alert && 'font-medium text-late-fg')}>{value}</dd>
     </div>
   )
 }
 
-/** Andamento de uma máquina no painel do PCP. */
+/**
+ * Andamento de uma máquina no painel: semana, três números (carga, término
+ * da fila, apontado hoje) e a próxima OP. O resto fica em "Mais detalhes".
+ */
 export function MachineDashboardCard({ data }: { data: MachineDashboard }) {
   const { machine, pending, week, next_order: next } = data
   const weekPercent = percent(week.produced_qty, week.required_qty)
-  const areaPercent = percent(week.produced_area_m2, week.area_m2)
   const late = pending.late_orders > 0
+  const finishLate = data.plan.late_orders > 0
 
   return (
-    <Card className={cn(late && 'border-red-300 dark:border-red-900')}>
+    <Card className={cn(late && 'border-l-4 border-l-late')}>
       <CardHeader>
         <CardTitle>{machine.name}</CardTitle>
         <CardDescription>
-          {pending.orders > 0 ? `${qty(pending.orders)} OP(s) na fila` : 'Sem OPs pendentes'}
+          {pending.orders > 0 ? `${qty(pending.orders)} OPs na fila` : 'Sem OPs pendentes'}
         </CardDescription>
         <CardAction>
           {late ? (
-            <Badge variant="destructive">
-              <AlertTriangleIcon aria-hidden />
+            <Badge className="bg-late-soft text-late-fg">
+              <TriangleAlertIcon aria-hidden />
               {qty(pending.late_orders)} atrasada(s)
             </Badge>
           ) : (
-            <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-              <CheckCircle2Icon aria-hidden />
-              Em dia
-            </Badge>
+            <Badge className="bg-ok-soft text-ok-fg">Em dia</Badge>
           )}
         </CardAction>
       </CardHeader>
 
       <CardContent className="grid gap-4">
-        <section className="grid gap-2" aria-label="Semana">
+        <section className="grid gap-1.5" aria-label="Semana">
           <div className="flex items-baseline justify-between gap-2 text-sm">
-            <span className="font-medium">
+            <span className="text-muted-foreground">
               Semana {formatCalendarDate(week.from).slice(0, 5)} a{' '}
               {formatCalendarDate(week.to).slice(0, 5)}
             </span>
-            <span className="tabular-nums text-muted-foreground">{weekPercent}%</span>
+            <span className="font-semibold tabular-nums">{weekPercent}%</span>
           </div>
           <Progress value={weekPercent} label={`Peças produzidas na semana: ${weekPercent}%`} />
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-            <div className="flex justify-between gap-2">
-              <dt className="text-muted-foreground">Peças</dt>
-              <dd className="tabular-nums">
-                {qty(week.produced_qty)} / {qty(week.required_qty)}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-2" title={`${areaPercent}% do m² da semana`}>
-              <dt className="text-muted-foreground">m²</dt>
-              <dd className="tabular-nums">
-                {formatNumber(week.produced_area_m2)} / {formatNumber(week.area_m2)}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-muted-foreground">OPs concluídas</dt>
-              <dd className="tabular-nums">
-                {qty(week.completed_orders)} / {qty(week.orders)}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-muted-foreground">Apontado hoje</dt>
-              <dd className="font-medium tabular-nums">{qty(data.produced_today)} pç</dd>
-            </div>
-          </dl>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {qty(week.produced_qty)} de {qty(week.required_qty)} peças
+          </p>
         </section>
 
-        <dl className="grid grid-cols-2 gap-2">
-          <Stat label="Peças a produzir" value={qty(pending.balance_qty)} />
-          <Stat
-            label="m² a produzir"
-            value={formatNumber(pending.area_m2)}
-            hint="m² proporcional ao saldo das OPs da fila"
-          />
-          <Stat
-            label="Tempo previsto"
-            value={formatDuration(pending.production_seconds + pending.setup_seconds)}
-            hint={`Produção ${formatDuration(pending.production_seconds)} + setup ${formatDuration(pending.setup_seconds)}`}
-          />
-          <Stat
-            label="Saldo atrasado"
-            value={`${qty(pending.late_balance_qty)} pç`}
-            alert={pending.late_balance_qty > 0}
-          />
-          <Stat
-            label="Carga da fila"
-            value={`${formatNumber(data.plan.workdays, 1)} dia(s)`}
-            hint="Dias úteis de trabalho pela capacidade diária (horas × produtividade)"
-          />
-          <Stat
-            label="Fila termina em"
-            value={data.plan.finish_date ? formatCalendarDate(data.plan.finish_date) : '—'}
-            hint={
-              data.plan.late_orders > 0
+        <dl className="grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-lg bg-muted/60 px-2 py-2">
+            <dt className="text-xs text-muted-foreground">Carga</dt>
+            <dd className="font-semibold tabular-nums">{formatNumber(data.plan.workdays, 1)} d</dd>
+          </div>
+          <div
+            className={cn('rounded-lg bg-muted/60 px-2 py-2', finishLate && 'bg-late-soft')}
+            title={
+              finishLate
                 ? `${qty(data.plan.late_orders)} OP(s) previstas para terminar depois da entrega`
                 : 'Todas as OPs previstas até a data de entrega'
             }
-            alert={data.plan.late_orders > 0}
-          />
+          >
+            <dt className="text-xs text-muted-foreground">Termina</dt>
+            <dd className={cn('font-semibold tabular-nums', finishLate && 'text-late-fg')}>
+              {data.plan.finish_date ? formatCalendarDate(data.plan.finish_date).slice(0, 5) : '—'}
+            </dd>
+          </div>
+          <div className="rounded-lg bg-muted/60 px-2 py-2">
+            <dt className="text-xs text-muted-foreground">Hoje</dt>
+            <dd className="font-semibold tabular-nums">{qty(data.produced_today)} pç</dd>
+          </div>
         </dl>
 
-        {data.plan.late_orders > 0 && (
-          <p className="text-xs text-red-600 dark:text-red-400">
-            {qty(data.plan.late_orders)} OP(s) previstas para terminar depois da data de entrega no
-            plano diário.
-          </p>
-        )}
-
-        <div className="flex flex-wrap gap-1.5 text-xs" aria-label="Atividade anterior">
-          <span className="text-muted-foreground">Atv. anterior:</span>
-          <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-            {qty(pending.released)} liberada(s)
-          </Badge>
-          <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-            {qty(pending.partial)} parcial(is)
-          </Badge>
-          <Badge className="bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300">
-            {qty(pending.blocked)} bloqueada(s)
-          </Badge>
-        </div>
-
-        <div className="rounded-md border border-dashed p-2 text-sm">
+        <div className="text-sm">
           <p className="text-xs text-muted-foreground">Próxima OP</p>
           {next ? (
-            <>
-              <p className="font-medium">
-                <span className="font-mono text-xs">{next.number}</span> — {next.component}
-              </p>
-              <p
-                className={cn(
-                  'text-xs',
-                  next.late ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground',
-                )}
-              >
-                Entrega {formatCalendarDate(next.due_date)}
-                {next.late && ' (atrasada)'} · saldo {qty(next.balance_qty)} pç
-              </p>
-            </>
+            <p className="truncate" title={`${next.number} — ${next.component}`}>
+              <span className="font-mono text-xs">{next.number}</span>{' '}
+              <span className={cn(next.late && 'text-late-fg')}>{next.component}</span>
+            </p>
           ) : (
             <p className="text-muted-foreground">Fila vazia</p>
           )}
         </div>
+
+        <details className="group text-xs">
+          <summary className="flex cursor-pointer list-none items-center gap-1 text-muted-foreground hover:text-foreground">
+            Mais detalhes
+            <ChevronDownIcon
+              className="size-3.5 transition-transform group-open:rotate-180"
+              aria-hidden
+            />
+          </summary>
+          <dl className="mt-2 grid gap-1">
+            <Detail
+              label="m² da semana"
+              value={`${formatNumber(week.produced_area_m2)} / ${formatNumber(week.area_m2)}`}
+            />
+            <Detail
+              label="OPs concluídas na semana"
+              value={`${qty(week.completed_orders)} / ${qty(week.orders)}`}
+            />
+            <Detail label="Peças a produzir" value={qty(pending.balance_qty)} />
+            <Detail label="m² a produzir" value={formatNumber(pending.area_m2)} />
+            <Detail
+              label="Tempo previsto"
+              value={formatDuration(pending.production_seconds + pending.setup_seconds)}
+            />
+            <Detail
+              label="Saldo atrasado"
+              value={`${qty(pending.late_balance_qty)} pç`}
+              alert={pending.late_balance_qty > 0}
+            />
+            <Detail
+              label="Atv. anterior"
+              value={`${qty(pending.released)} liberadas · ${qty(pending.partial)} parciais · ${qty(pending.blocked)} bloqueadas`}
+              alert={pending.blocked > 0}
+            />
+            {next && (
+              <Detail
+                label="Próxima OP: entrega / saldo"
+                value={`${formatCalendarDate(next.due_date)} · ${qty(next.balance_qty)} pç`}
+                alert={next.late}
+              />
+            )}
+          </dl>
+        </details>
       </CardContent>
 
       <CardFooter>
-        <Button variant="outline" size="sm" asChild className="ml-auto">
+        <Button variant="ghost" size="sm" asChild className="ml-auto">
           <Link to="/sequenciamento" search={{ maquina: machine.id }}>
-            Ver fila
+            Ver sequenciamento
             <ArrowRightIcon aria-hidden />
           </Link>
         </Button>

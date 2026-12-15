@@ -59,21 +59,44 @@ function addTotals(target: PlanTotals, source: PlanTotals) {
 }
 
 /**
+ * Como a fila é distribuída: `entrega` = cada OP no dia da entrega, como no
+ * Mapa do ERP (só adianta o que não cabe no dia); `cheio` = o quanto antes,
+ * enchendo cada dia (dias inteiros de trabalho e dias livres no fim).
+ */
+export type PlanMode = 'entrega' | 'cheio'
+
+/**
+ * OP que entra no plano diário: em dia, ou atrasada mas com um dia escolhido
+ * pelo PCP (deixa de ficar nos atrasados e vai para o dia escolhido).
+ */
+export function isInDailyPlan(order: QueueOrder): boolean {
+  if (order.on_hold) return false
+
+  return !order.late || Boolean(order.planned_date)
+}
+
+/**
  * Plano diário da fila pela capacidade (dias úteis de segunda a sexta a
  * partir de `start_date`), agrupado em semanas para os totais.
  */
 export function buildDailyPlan(
   orders: QueueOrder[],
-  options: { start_date: string; capacity_seconds: number },
+  options: { start_date: string; capacity_seconds: number; mode?: PlanMode },
 ): PlanWeekView[] {
+  const byDueDate = (options.mode ?? 'entrega') === 'entrega'
+
   const plan = planProduction(
     orders.map((order) => ({
       id: order.id,
       setup_seconds: order.effective_setup_seconds,
       piece_seconds: order.piece_seconds,
       balance_qty: order.balance_qty,
+      // O dia escolhido pelo PCP manda nos dois modos; senão, a entrega (modo entrega).
+      due_date: order.planned_date ?? (byDueDate ? order.due_date : undefined),
+      // Dia escolhido: a OP começa exatamente nele (não é adiantada).
+      fixed: Boolean(order.planned_date),
     })),
-    options,
+    { start_date: options.start_date, capacity_seconds: options.capacity_seconds },
   )
   const byId = new Map(orders.map((order, index) => [order.id, { order, index }]))
   const weeks: PlanWeekView[] = []
@@ -150,7 +173,7 @@ export function buildLateDays(orders: QueueOrder[], referenceDate: string): Late
   const reference = Date.parse(`${referenceDate}T00:00:00Z`)
 
   orders.forEach((order, index) => {
-    if (!order.late || order.balance_qty <= 0) return
+    if (!order.late || order.planned_date || order.on_hold || order.balance_qty <= 0) return
 
     let day = byDate.get(order.due_date)
 
@@ -215,6 +238,41 @@ export function fillLastWeek(weeks: PlanWeekView[], capacitySeconds: number): Pl
   }
 
   return [...weeks.slice(0, -1), { ...last, days, totals }]
+}
+
+/**
+ * Acrescenta semanas vazias (segunda a sexta) depois da última, para o PCP
+ * ter onde soltar OPs ao reorganizar (o que transborda vai para lá).
+ */
+export function appendEmptyWeeks(
+  weeks: PlanWeekView[],
+  capacitySeconds: number,
+  count = 1,
+): PlanWeekView[] {
+  const lastDay = weeks.at(-1)?.days.at(-1)
+
+  if (!lastDay) return weeks
+
+  const extra: PlanWeekView[] = []
+  let date = nextWorkday(weeks.at(-1)?.end ?? lastDay.date)
+
+  for (let index = 0; index < count; index++) {
+    const { start, end } = weekOf(date)
+    const week: PlanWeekView = { start, end, days: [], totals: emptyTotals() }
+
+    for (; date <= end; date = nextWorkday(date)) {
+      week.days.push({
+        date,
+        rows: [],
+        totals: { ...emptyTotals(), capacity_seconds: capacitySeconds },
+      })
+      week.totals.capacity_seconds += capacitySeconds
+    }
+
+    extra.push(week)
+  }
+
+  return [...weeks, ...extra]
 }
 
 /** Onde uma OP atrasada foi encaixada. */

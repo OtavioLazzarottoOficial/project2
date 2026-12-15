@@ -42,7 +42,7 @@ function ConnectionPage() {
           </div>
           <div aria-live="polite" className="text-sm">
             {check.isSuccess && (
-              <p className="text-green-700 dark:text-green-400">
+              <p className="text-ok-fg">
                 <strong>Conexão funcionando.</strong> {check.data.message}
               </p>
             )}

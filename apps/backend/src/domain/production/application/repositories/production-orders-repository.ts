@@ -8,6 +8,9 @@ export abstract class ProductionOrdersRepository {
 
   abstract findManyByNumbers(numbers: string[]): Promise<ProductionOrder[]>;
 
+  /** OPs dos lotes informados (todas as máquinas, inclui concluídas). */
+  abstract findManyByLots(lots: string[]): Promise<ProductionOrder[]>;
+
   /** OPs com saldo da máquina, em qualquer ordem. */
   abstract findPendingByMachine(machine_id: string): Promise<ProductionOrder[]>;
 
@@ -25,6 +28,11 @@ export abstract class ProductionOrdersRepository {
 
   /** OPs com saldo de todas as máquinas, em qualquer ordem. */
   abstract findPending(): Promise<ProductionOrder[]>;
+
+  /** OPs por lote (todas as máquinas): total e quantas ainda têm saldo. */
+  abstract countByLot(): Promise<
+    Map<string, { total: number; pending: number }>
+  >;
 
   /** Peças apontadas por máquina no intervalo [from, to), chave = machine_id. */
   abstract sumProducedByMachineBetween(

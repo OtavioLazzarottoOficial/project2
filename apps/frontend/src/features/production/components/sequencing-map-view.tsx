@@ -7,12 +7,12 @@ const HEAD = 'bg-[#4f7a73] px-1.5 py-1 text-center font-semibold text-white'
 const CELL = 'border border-black/15 px-1.5 py-0.5 dark:border-white/15'
 const NUM = cn(CELL, 'text-right tabular-nums')
 
-const LATE_ROW = 'bg-red-700 text-white dark:bg-red-900'
+const LATE_ROW = 'bg-late text-white'
 
 const ACTIVITY_CELL: Record<PreviousActivityStatus, string> = {
-  LIBERADA: 'bg-green-700 text-white',
-  PARCIAL: 'bg-amber-500 text-black',
-  BLOQUEADA: 'bg-red-600 text-white',
+  LIBERADA: 'bg-ok text-white',
+  PARCIAL: 'bg-warn text-black',
+  BLOQUEADA: 'bg-late text-white',
 }
 
 function TotalsRow({ totals, label }: { totals: GroupTotals; label?: string }) {

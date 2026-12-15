@@ -11,6 +11,16 @@ export const productionOrderSchema = z.object({
   id: z.string(),
   number: z.string(),
   machine_id: z.string(),
+  /** Máquina do ERP quando o PCP moveu a OP para outra; senão null. */
+  original_machine_id: z.string().nullable().default(null),
+  /** Dia escolhido pelo PCP para fazer a OP ("aaaa-mm-dd"); null = pela entrega. */
+  planned_date: z.string().nullable().default(null),
+  /** No card "Para reorganizar" (fora dos dias do plano). */
+  on_hold: z.boolean().default(false),
+  /** Tempos ajustados pelo PCP (não vêm mais do ERP). */
+  times_overridden: z.boolean().default(false),
+  /** OP digitada na mão (não veio de PDF/CSV). */
+  manual: z.boolean().default(false),
   product: z.string(),
   schedule_date: z.string(),
   lot: z.string(),
@@ -109,6 +119,19 @@ const importResultSchema = z.object({
   files: z
     .array(z.object({ name: z.string(), machines: z.array(z.string()), orders: z.number() }))
     .optional(),
+  /** Cadastro de produtos completado com as OPs importadas (null se falhou). */
+  catalog: z
+    .object({
+      products_created: z.array(z.string()),
+      products_updated: z.array(z.string()),
+      components_added: z.number(),
+      components_to_review: z.number(),
+      skipped: z.array(
+        z.object({ product: z.string(), component: z.string().nullable(), reason: z.string() }),
+      ),
+    })
+    .nullable()
+    .optional(),
 })
 export type ImportResult = z.infer<typeof importResultSchema>
 
@@ -195,6 +218,31 @@ const dashboardSchema = z.object({
 })
 export type Dashboard = z.infer<typeof dashboardSchema>
 
+/** OP digitada pelo PCP (sem PDF/CSV). */
+export interface NewOrderInput {
+  machine_id: string
+  number: string
+  product: string
+  lot: string
+  component: string
+  dimensions: string
+  gauge: string | null
+  schedule_date: string
+  due_date: string
+  required_qty: number
+  previous_activity_qty: number
+  pieces_per_cycle: number
+  setup_seconds: number
+  piece_seconds: number
+}
+
+/** Dia de uma OP; `on_hold` manda para o card "Para reorganizar". */
+export interface PlanDayItem {
+  order_id: string
+  planned_date: string | null
+  on_hold?: boolean
+}
+
 export const productionApi = {
   fetchDashboard: () => api.get('/dashboard', { schema: dashboardSchema }),
   listMachines: () =>
@@ -211,10 +259,45 @@ export const productionApi = {
     }),
   moveOrder: (orderId: string, position: number) =>
     api.patch(`/production-orders/${orderId}/position`, { position }),
+  /** Nova ordem para um grupo de OPs (ex.: as de um dia); as demais não se movem. */
+  reorderQueue: (
+    machineId: string,
+    body: { order_ids: string[]; pin?: { date: string; order_ids: string[] } },
+  ) => api.put(`/machines/${machineId}/queue/order`, body),
+  /** Move a OP para a fila de outra máquina (fim da fila, ou na posição). */
+  transferOrder: (orderId: string, machineId: string, position?: number) =>
+    api.patch(`/production-orders/${orderId}/machine`, { machine_id: machineId, position }),
   registerProduction: (orderId: string, quantity: number) =>
     api.post(
       `/production-orders/${orderId}/entries`,
       { quantity },
+      { schema: z.object({ order: productionOrderSchema }) },
+    ),
+  /** Escolhe o dia em que a OP será feita; null volta ao automático (entrega). */
+  planOrderDay: (orderId: string, plannedDate: string | null) =>
+    api.patch(
+      `/production-orders/${orderId}/planned-date`,
+      { planned_date: plannedDate },
+      { schema: z.object({ order: productionOrderSchema }) },
+    ),
+  createOrder: (input: NewOrderInput) =>
+    api.post('/production-orders', input, {
+      schema: z.object({ order: productionOrderSchema }),
+    }),
+  deleteOrder: (orderId: string) => api.delete(`/production-orders/${orderId}`),
+  /** Sequenciamento digitado: fila inteira na ordem dada, com o dia de cada OP. */
+  manualSequence: (
+    machineId: string,
+    items: Array<{ order_id: string; planned_date: string | null }>,
+  ) => api.put(`/machines/${machineId}/queue/manual`, { items }),
+  /** Dia de várias OPs de uma vez (ex.: levar os atrasados para a semana). */
+  planOrderDays: (items: PlanDayItem[]) =>
+    api.patch('/production-orders/planned-dates', { items }),
+  /** Corrige o realizado para um total (pode diminuir); devolve a OP recalculada. */
+  correctProduced: (orderId: string, producedQty: number) =>
+    api.put(
+      `/production-orders/${orderId}/produced`,
+      { produced_qty: producedQty },
       { schema: z.object({ order: productionOrderSchema }) },
     ),
   importCsv: (csv: string, fileName?: string) =>

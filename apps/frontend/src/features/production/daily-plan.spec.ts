@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { makeQueueOrder } from '@/test/queue-order'
 import {
+  appendEmptyWeeks,
   applyLateFit,
   buildDailyPlan,
   buildLateDays,
   fillLastWeek,
   fitLateDays,
   freeSeconds,
+  isInDailyPlan,
 } from './daily-plan'
 
 const HOUR = 3600
@@ -23,7 +25,7 @@ describe('buildDailyPlan', () => {
         balance_qty: 300,
         area_m2: 30,
       }),
-      // 240 peças × 60 s (4 h) sem setup; entrega sexta, mas termina segunda.
+      // 240 peças × 60 s (4 h) sem setup; entrega sexta.
       makeQueueOrder('B', '2026-11-27', {
         effective_setup_seconds: 0,
         piece_seconds: 60,
@@ -44,30 +46,185 @@ describe('buildDailyPlan', () => {
       ['2026-11-30', '2026-12-04', ['2026-11-30']],
     ])
 
+    // B entrega sexta: vai antes de A (entrega segunda), mesmo estando depois na fila.
     const [friday] = weeks[0].days
 
     expect(
       friday.rows.map((row) => [row.order.number, row.quantity, row.area_m2, row.index]),
-    ).toEqual([
-      ['A', 300, 30, 0],
-      ['B', 120, 12, 1],
-    ])
-    expect(friday.rows[1]).toMatchObject({ starts: true, finishes: false, late_finish: true })
+    ).toEqual([['B', 240, 24, 1]])
+    expect(friday.rows[0]).toMatchObject({ starts: true, finishes: true, late_finish: false })
     expect(friday.totals).toEqual({
-      quantity: 420,
-      area_m2: 42,
-      setup_seconds: HOUR,
-      production_seconds: 7 * HOUR,
-      used_seconds: 8 * HOUR,
+      quantity: 240,
+      area_m2: 24,
+      setup_seconds: 0,
+      production_seconds: 4 * HOUR,
+      used_seconds: 4 * HOUR,
       capacity_seconds: 8 * HOUR,
     })
 
     const monday = weeks[1].days[0]
 
     expect(monday.rows).toEqual([
-      expect.objectContaining({ quantity: 120, area_m2: 12, starts: false, finishes: true }),
+      expect.objectContaining({ quantity: 300, area_m2: 30, starts: true, finishes: true }),
     ])
-    expect(weeks[1].totals).toMatchObject({ quantity: 120, area_m2: 12, used_seconds: 2 * HOUR })
+    expect(weeks[1].totals).toMatchObject({ quantity: 300, area_m2: 30, used_seconds: 6 * HOUR })
+  })
+})
+
+describe('buildDailyPlan pela data de entrega', () => {
+  const order = (number: string, due: string, seconds: number) =>
+    makeQueueOrder(number, due, {
+      effective_setup_seconds: 0,
+      piece_seconds: 1,
+      required_qty: seconds,
+      produced_qty: 0,
+      balance_qty: seconds,
+      area_m2: 0,
+    })
+  const plan = (orders: ReturnType<typeof order>[]) =>
+    buildDailyPlan(orders, { start_date: '2026-11-28', capacity_seconds: 7 * HOUR })
+      .flatMap((week) => week.days)
+      .map((day) => [day.date, day.totals.used_seconds / HOUR])
+
+  it('deixa cada OP no dia da entrega e os dias sem entrega livres (como no mapa do ERP)', () => {
+    // Sábado 28/11: o plano começa na segunda 30/11.
+    expect(
+      plan([
+        order('A', '2026-11-30', 1.5 * HOUR),
+        order('B', '2026-12-03', 4 * HOUR),
+        order('C', '2026-12-04', 5 * HOUR),
+      ]),
+    ).toEqual([
+      ['2026-11-30', 1.5],
+      ['2026-12-01', 0],
+      ['2026-12-02', 0],
+      ['2026-12-03', 4],
+      ['2026-12-04', 5],
+    ])
+  })
+
+  it('o dia escolhido pelo PCP substitui a entrega, mesmo depois dela', () => {
+    expect(
+      plan([
+        { ...order('A', '2026-11-30', 2 * HOUR), planned_date: '2026-12-02' },
+        order('B', '2026-11-30', 1 * HOUR),
+      ]),
+    ).toEqual([
+      ['2026-11-30', 1],
+      ['2026-12-01', 0],
+      ['2026-12-02', 2],
+    ])
+  })
+
+  it('OP com dia escolhido começa nele mesmo com a semana cheia (não é adiantada)', () => {
+    // 7 h/dia de 30/11 a 03/12 = 28 h; as entregas de 03/12 somam 28 h.
+    // A OP fixada em 03/12 entra primeiro em 03/12 e as outras continuam em 04/12.
+    const full = ['C1', 'C2', 'C3', 'C4'].map((number) => order(number, '2026-12-03', 7 * HOUR))
+    const fixed = { ...order('X', '2026-11-30', 3 * HOUR), planned_date: '2026-12-03' }
+    const days = buildDailyPlan([fixed, ...full], {
+      start_date: '2026-11-30',
+      capacity_seconds: 7 * HOUR,
+    }).flatMap((week) => week.days)
+    const numbersOn = (date: string) =>
+      days.find((day) => day.date === date)?.rows.map((row) => row.order.number) ?? []
+
+    expect(numbersOn('2026-12-03')[0]).toBe('X')
+    expect(numbersOn('2026-12-02')).not.toContain('X')
+    expect(numbersOn('2026-12-04')).toContain('C4')
+    expect(numbersOn('2026-11-30')).toEqual(['C1'])
+  })
+
+  it('OPs levadas para um dia empurram as do dia para os dias seguintes', () => {
+    // 7 h/dia. A (entrega 30/11) e B (entrega 04/12) cabem nos dias delas;
+    // levar A para 04/12 põe A primeiro e empurra B para 07/12; 30/11 fica livre.
+    const a = { ...order('A', '2026-11-30', 7 * HOUR), planned_date: '2026-12-04' }
+    const b = order('B', '2026-12-04', 7 * HOUR)
+    const days = buildDailyPlan([a, b], {
+      start_date: '2026-11-30',
+      capacity_seconds: 7 * HOUR,
+    }).flatMap((week) => week.days)
+    const numbersOn = (date: string) =>
+      days.find((day) => day.date === date)?.rows.map((row) => row.order.number) ?? []
+
+    expect(numbersOn('2026-11-30')).toEqual([])
+    expect(numbersOn('2026-12-04')).toEqual(['A'])
+    expect(numbersOn('2026-12-07')).toEqual(['B'])
+  })
+
+  it('OP no card Para reorganizar sai dos dias e dos atrasados', () => {
+    const held = { ...order('H', '2026-11-20', 2 * HOUR), late: true, on_hold: true }
+    const heldOnTime = { ...order('K', '2026-12-01', 2 * HOUR), on_hold: true }
+
+    expect(buildLateDays([held], '2026-11-30')).toEqual([])
+    expect(isInDailyPlan(held)).toBe(false)
+    expect(isInDailyPlan(heldOnTime)).toBe(false)
+  })
+
+  it('OP atrasada com dia escolhido sai dos atrasados e vai para o dia', () => {
+    const late = {
+      ...order('A', '2026-11-20', 2 * HOUR),
+      late: true,
+      planned_date: '2026-12-01',
+    }
+
+    expect(buildLateDays([late], '2026-11-30')).toEqual([])
+    expect(isInDailyPlan(late)).toBe(true)
+    expect(isInDailyPlan({ ...late, planned_date: null })).toBe(false)
+    expect(plan([late])).toEqual([
+      ['2026-11-30', 0],
+      ['2026-12-01', 2],
+    ])
+  })
+
+  it('usa a entrega para o dia mesmo quando a OP está antes na fila', () => {
+    // C (04/12) ficou no topo da fila: continua no dia 04/12, não no dia 30.
+    expect(plan([order('C', '2026-12-04', 2 * HOUR), order('A', '2026-11-30', HOUR)])).toEqual([
+      ['2026-11-30', 1],
+      ['2026-12-01', 0],
+      ['2026-12-02', 0],
+      ['2026-12-03', 0],
+      ['2026-12-04', 2],
+    ])
+  })
+
+  it('adianta para os dias anteriores só o que não cabe no dia da entrega', () => {
+    expect(plan([order('A', '2026-12-03', 4 * HOUR), order('B', '2026-12-04', 10 * HOUR)])).toEqual(
+      [
+        ['2026-11-30', 0],
+        ['2026-12-01', 0],
+        ['2026-12-02', 0],
+        ['2026-12-03', 7],
+        ['2026-12-04', 7],
+      ],
+    )
+  })
+
+  it('no modo "cheio" enche cada dia o quanto antes, sem esperar a entrega', () => {
+    const days = buildDailyPlan(
+      [
+        order('A', '2026-11-30', 1.5 * HOUR),
+        order('B', '2026-12-03', 4 * HOUR),
+        order('C', '2026-12-04', 5 * HOUR),
+      ],
+      { start_date: '2026-11-28', capacity_seconds: 7 * HOUR, mode: 'cheio' },
+    )
+      .flatMap((week) => week.days)
+      .map((day) => [day.date, day.totals.used_seconds / HOUR])
+
+    expect(days).toEqual([
+      ['2026-11-30', 7],
+      ['2026-12-01', 3.5],
+    ])
+  })
+
+  it('faz o quanto antes quando nem começando hoje dá tempo', () => {
+    expect(plan([order('A', '2026-11-30', 6 * HOUR), order('B', '2026-12-01', 10 * HOUR)])).toEqual(
+      [
+        ['2026-11-30', 7],
+        ['2026-12-01', 7],
+        ['2026-12-02', 2],
+      ],
+    )
   })
 })
 
@@ -101,7 +258,7 @@ describe('fillLastWeek', () => {
     const weeks = fillLastWeek(
       buildDailyPlan(
         [
-          makeQueueOrder('A', '2026-12-04', {
+          makeQueueOrder('A', '2026-11-30', {
             effective_setup_seconds: 0,
             piece_seconds: 900,
             balance_qty: 8,
@@ -125,13 +282,35 @@ describe('fillLastWeek', () => {
   })
 })
 
+describe('appendEmptyWeeks', () => {
+  it('acrescenta a semana seguinte vazia (segunda a sexta)', () => {
+    const weeks = buildDailyPlan([makeQueueOrder('A', '2026-12-04')], {
+      start_date: '2026-11-30',
+      capacity_seconds: 8 * HOUR,
+      mode: 'cheio',
+    })
+    const extended = appendEmptyWeeks(fillLastWeek(weeks, 8 * HOUR), 8 * HOUR)
+    const last = extended.at(-1)
+
+    expect(last?.start).toBe('2026-12-07')
+    expect(last?.days.map((day) => day.date)).toEqual([
+      '2026-12-07',
+      '2026-12-08',
+      '2026-12-09',
+      '2026-12-10',
+      '2026-12-11',
+    ])
+    expect(last?.totals.capacity_seconds).toBe(5 * 8 * HOUR)
+  })
+})
+
 describe('fitLateDays', () => {
   it('encaixa as atrasadas só nas horas livres, dividindo peças entre dias', () => {
     // Plano: segunda com 3 h de carga (1 h livre), terça a sexta livres (4 h cada).
     const weeks = fillLastWeek(
       buildDailyPlan(
         [
-          makeQueueOrder('A', '2026-12-04', {
+          makeQueueOrder('A', '2026-11-30', {
             effective_setup_seconds: 0,
             piece_seconds: 900,
             balance_qty: 12,

@@ -6,6 +6,7 @@
 @baseUrl = http://localhost:3000
 @token = {{login.response.body.access_token}}
 @machineId = {{machines.response.body.machines[0].id}}
+@otherMachineId = {{machines.response.body.machines[1].id}}
 
 ### Diagnóstico público
 GET {{baseUrl}}/connection
@@ -62,12 +63,93 @@ Content-Type: application/json
 
 { "position": 1 }
 
+### Sequência do dia digitada pelo PCP — as OPs trocam de lugar entre si; as demais não se movem
+PUT {{baseUrl}}/machines/{{machineId}}/queue/order
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "order_ids": ["{{queue.response.body.orders[2].id}}", "{{queue.response.body.orders[0].id}}", "{{queue.response.body.orders[1].id}}"] }
+
+### Cadastrar OP na mão (PCP) — entra no fim da fila da máquina
+POST {{baseUrl}}/production-orders
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "machine_id": "{{machineId}}",
+  "number": "90000001",
+  "product": "8190 - Espelho",
+  "lot": "1144",
+  "component": "734224 - Montante",
+  "dimensions": "1880 x 60 x 29 mm",
+  "schedule_date": "2026-12-07",
+  "due_date": "2026-12-11",
+  "required_qty": 50,
+  "previous_activity_qty": 50,
+  "pieces_per_cycle": 1,
+  "setup_seconds": 600,
+  "piece_seconds": 20
+}
+
+### Sequenciamento digitado na mão (PCP) — ordem da fila e dia de cada OP (null = automático)
+PUT {{baseUrl}}/machines/{{machineId}}/queue/manual
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "items": [{ "order_id": "{{queue.response.body.orders[1].id}}", "planned_date": "2026-12-08" }, { "order_id": "{{queue.response.body.orders[0].id}}", "planned_date": null }] }
+
+### Observação do dia (PCP) — kind: FALTA, SOBRA ou OBS; order_ids = OPs relacionadas
+POST {{baseUrl}}/machines/{{machineId}}/day-notes
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "date": "2026-12-10", "kind": "FALTA", "text": "Faltou a peça 734224 do lote 1144", "order_ids": [] }
+
+### Observações dos dias da máquina
+GET {{baseUrl}}/machines/{{machineId}}/day-notes
+Authorization: Bearer {{token}}
+
+### Mover OP para outra máquina (PCP) — vai para o fim da fila de destino; reimportar não desfaz
+PATCH {{baseUrl}}/production-orders/{{queue.response.body.orders[0].id}}/machine
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "machine_id": "{{otherMachineId}}" }
+
 ### Apontar produção — efeito: soma ao realizado da OP
 POST {{baseUrl}}/production-orders/{{queue.response.body.orders[0].id}}/entries
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "quantity": 10 }
+
+### Fazer a OP em outro dia (PCP) — null volta ao automático (pela entrega)
+PATCH {{baseUrl}}/production-orders/{{queue.response.body.orders[0].id}}/planned-date
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "planned_date": "2026-12-02" }
+
+### Dia de várias OPs de uma vez (PCP) — ex.: levar os atrasados para a semana
+PATCH {{baseUrl}}/production-orders/planned-dates
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "items": [{ "order_id": "{{queue.response.body.orders[0].id}}", "planned_date": "2026-12-03" }] }
+
+### Corrigir o realizado da OP para um total (pode diminuir) — saldo e tempo são recalculados
+PUT {{baseUrl}}/production-orders/{{queue.response.body.orders[0].id}}/produced
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "produced_qty": 800 }
+
+### Ok do PCP no lote da conferência (confirmed: false tira o ok)
+PUT {{baseUrl}}/lot-schedules/confirmation
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "line": "Linha dos montados", "lot": "1115", "confirmed": true }
 
 ### Mapa de Sequenciamento (PCP)
 GET {{baseUrl}}/machines/{{machineId}}/map?from=2026-11-01&to=2026-11-30
@@ -89,3 +171,86 @@ Content-Type: application/json
   "role": "OPERADOR",
   "machine_id": "{{machineId}}"
 }
+
+### ───────── Produtos (PCP) ─────────
+### Ordem: login → máquinas → criar produto → listar → editar → excluir.
+
+### Listar produtos com as peças
+# @name products
+GET {{baseUrl}}/products
+Authorization: Bearer {{token}}
+
+### Criar produto com as peças (efeito: grava o produto; código repetido → 409)
+### Tempos em segundos; dimensões em mm; uma linha por peça e máquina.
+# @name createProduct
+POST {{baseUrl}}/products
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "code": "9685A",
+  "name": "Cômoda 6 Gavetas Grain Montauk",
+  "components": [
+    {
+      "component_code": "691620",
+      "component": "Travessa Frontal",
+      "length_mm": 704,
+      "width_mm": 88,
+      "thickness_mm": 33,
+      "quantity_per_product": 2,
+      "gauge": "Finger 19mm",
+      "machine_id": "{{machineId}}",
+      "setup_seconds": 1600,
+      "piece_seconds": 33,
+      "pieces_per_cycle": 1
+    },
+    {
+      "component_code": "683153",
+      "component": "Pé",
+      "length_mm": 410,
+      "width_mm": 59,
+      "thickness_mm": 59,
+      "quantity_per_product": 4,
+      "gauge": "Ripa de 42x42 mm",
+      "machine_id": "{{machineId}}",
+      "setup_seconds": 1,
+      "piece_seconds": 30,
+      "pieces_per_cycle": 2
+    }
+  ]
+}
+
+### Detalhe do produto
+GET {{baseUrl}}/products/{{createProduct.response.body.product.id}}
+Authorization: Bearer {{token}}
+
+### Editar produto — substitui a lista de peças; envie "id" para manter uma peça existente
+PUT {{baseUrl}}/products/{{createProduct.response.body.product.id}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "code": "9685A",
+  "name": "Cômoda 6 Gavetas Grain Montauk",
+  "active": true,
+  "components": [
+    {
+      "id": "{{createProduct.response.body.product.components[0].id}}",
+      "component_code": "691620",
+      "component": "Travessa Frontal",
+      "length_mm": 704,
+      "width_mm": 88,
+      "thickness_mm": 33,
+      "quantity_per_product": 2,
+      "gauge": "Finger 19mm",
+      "machine_id": "{{machineId}}",
+      "setup_seconds": 1500,
+      "piece_seconds": 30,
+      "pieces_per_cycle": 1
+    }
+  ]
+}
+
+### Excluir produto (efeito: apaga o produto e as peças)
+DELETE {{baseUrl}}/products/{{createProduct.response.body.product.id}}
+Authorization: Bearer {{token}}

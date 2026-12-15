@@ -151,6 +151,39 @@ describe('parseSequencingMap', () => {
     );
   });
 
+  it('em máquinas LINEAR lê as peças em Qtd Pendente e converte o realizado de metros', () => {
+    const page = [
+      'PO Furadeira Automatica F400-as',
+      'Data Entrega06/11/2026   LINEAR',
+      ...HEADER.slice(2),
+      '9638BN - Cama King',
+      '01/11/2026 -',
+      '1118   42041150   683118 - Barra Laminada Queen/king   2032 x 180 x 22',
+      'mm   131,67   360   0,00   731,52   0,00   731,52   7   00:24:10   00:00:08   00:51:25',
+      '9638BN - Cama King',
+      '01/11/2026 -',
+      '1118   42049765   683118 - Barra   543 x 180 x 22',
+      'mm   20,00   400   0,00   217,20   0,50   216,70   1   00:10:00   00:00:06   00:39:54',
+    ].join('\n');
+
+    const { rows, errors } = parseSequencingMap([page], 'f400.pdf');
+
+    expect(errors).toEqual([]);
+    // 731,52 m = 360 barras de 2,032 m; 51:25 ÷ 360 = 8,57 s por peça.
+    expect(rows[0].values).toMatchObject({
+      maquina: 'PO Furadeira Automatica F400-as',
+      nec: '360',
+      rea: '0',
+      t_peca: '00:00:08,57',
+    });
+    // 0,50 m de 217,20 m (400 peças) ≈ 1 peça; 39:54 = 399 × 6 s.
+    expect(rows[1].values).toMatchObject({
+      nec: '400',
+      rea: '1',
+      t_peca: '00:00:06',
+    });
+  });
+
   it('aponta a OP cujas colunas não puderam ser lidas', () => {
     const page = [
       ...HEADER,

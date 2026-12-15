@@ -12,6 +12,16 @@ export class ProductionOrderPresenter {
       id: order.id.toString(),
       number: order.number,
       machine_id: order.machine_id.toString(),
+      /** Máquina do ERP quando o PCP moveu a OP; senão null. */
+      original_machine_id: order.original_machine_id?.toString() ?? null,
+      /** Dia escolhido pelo PCP para fazer a OP; null = pela entrega. */
+      planned_date: order.planned_date,
+      /** No card "Para reorganizar" (fora dos dias do plano). */
+      on_hold: order.on_hold,
+      /** Tempos ajustados pelo PCP (não vêm mais do ERP). */
+      times_overridden: order.times_overridden,
+      /** OP digitada na mão (não veio de PDF/CSV). */
+      manual: order.imported_file_id === null,
       product: order.product,
       schedule_date: order.schedule_date,
       lot: order.lot,

@@ -27,6 +27,7 @@ function Overview({ data }: { data: Dashboard }) {
   const required = sum((item) => item.week.required_qty)
   const produced = sum((item) => item.week.produced_qty)
   const late = sum((item) => item.pending.late_orders)
+  const lateMachines = data.machines.filter((item) => item.pending.late_orders > 0).length
   const week = data.machines[0]?.week
 
   const items = [
@@ -35,31 +36,41 @@ function Overview({ data }: { data: Dashboard }) {
         ? `Semana ${formatCalendarDate(week.from).slice(0, 5)} a ${formatCalendarDate(week.to).slice(0, 5)}`
         : 'Semana',
       value: `${percent(produced, required)}%`,
-      hint: `${qty(produced)} de ${qty(required)} peças com entrega na semana`,
+      detail: `${qty(produced)} de ${qty(required)} peças`,
     },
     {
-      label: 'm² da semana',
-      value: `${formatNumber(sum((item) => item.week.produced_area_m2))} / ${formatNumber(sum((item) => item.week.area_m2))}`,
-      hint: 'Produzido / total das OPs com entrega na semana',
+      label: 'Apontado hoje',
+      value: `${qty(sum((item) => item.produced_today))} pç`,
+      detail: `em ${data.machines.length} máquina(s)`,
     },
-    { label: 'Apontado hoje', value: `${qty(sum((item) => item.produced_today))} pç` },
-    { label: 'OPs na fila', value: qty(sum((item) => item.pending.orders)) },
-    { label: 'Atrasadas', value: qty(late), alert: late > 0 },
+    {
+      label: 'Fila',
+      value: `${qty(sum((item) => item.pending.orders))} OPs`,
+      detail: `${qty(sum((item) => item.pending.balance_qty))} peças · ${formatNumber(sum((item) => item.week.area_m2))} m² na semana`,
+    },
+    {
+      label: 'Atrasadas',
+      value: late ? `${qty(late)} OPs` : 'Nenhuma',
+      detail: late ? `em ${lateMachines} máquina(s)` : 'tudo em dia',
+      alert: late > 0,
+    },
   ]
 
   return (
-    <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+    <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       {items.map((item) => (
-        <div key={item.label} className="rounded-lg border bg-card p-3" title={item.hint}>
+        <div
+          key={item.label}
+          className={cn(
+            'rounded-xl border bg-card px-4 py-3',
+            item.alert && 'border-late-border bg-late-soft',
+          )}
+        >
           <dt className="text-xs text-muted-foreground">{item.label}</dt>
-          <dd
-            className={cn(
-              'text-xl font-semibold tabular-nums',
-              item.alert && 'text-red-600 dark:text-red-400',
-            )}
-          >
+          <dd className={cn('text-2xl font-semibold tabular-nums', item.alert && 'text-late-fg')}>
             {item.value}
           </dd>
+          <dd className="text-xs text-muted-foreground tabular-nums">{item.detail}</dd>
         </div>
       ))}
     </dl>
@@ -118,9 +129,16 @@ function DashboardPage() {
         <>
           <Overview data={dashboard.data} />
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {dashboard.data.machines.map((item) => (
-              <MachineDashboardCard key={item.machine.id} data={item} />
-            ))}
+            {/* Máquinas com atraso primeiro. */}
+            {[...dashboard.data.machines]
+              .sort(
+                (a, b) =>
+                  Number(b.pending.late_orders > 0) - Number(a.pending.late_orders > 0) ||
+                  a.machine.name.localeCompare(b.machine.name, 'pt-BR'),
+              )
+              .map((item) => (
+                <MachineDashboardCard key={item.machine.id} data={item} />
+              ))}
           </div>
         </>
       )}

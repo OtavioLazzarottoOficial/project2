@@ -20,26 +20,41 @@ import { cn } from '@/lib/utils'
 import {
   buildDailyPlan,
   buildLateDays,
+  isInDailyPlan,
   type LateDayView,
   type PlanDayView,
+  type PlanMode,
   type PlanTotals,
 } from '../daily-plan'
 import { percent } from '../percent'
 import { hours, weekdayName } from '../plan-format'
 import type { FactoryCapacity, QueueOrder } from '../production-api'
-import { useMoveOrder } from '../production-queries'
+import { dayOrderRequest, moveItem, sequenceRows } from '../day-sequence'
+import { daysBetween, daysLabel } from '../drag-orders'
+import { useReorderQueue } from '../production-queries'
+import { DaySequenceButton } from './day-sequence-dialog'
+import { DayNotesButton } from './day-notes-panel'
+import { MoveDayButton } from './move-day-dialog'
+import { PlannedDayBadges } from './plan-day-dialog'
 import { PositionControls } from './position-controls'
+import { OwnTimesBadge } from './edit-times-dialog'
+import { RowActionsMenu } from './row-actions-menu'
+import { TransferredBadge } from './transfer-order-menu'
 
 interface DailyPlanTableProps {
   orders: QueueOrder[]
   /** Hoje na fábrica: o plano começa aqui (ou no próximo dia útil). */
   referenceDate: string
   capacity: FactoryCapacity
+  /** Distribuição da fila: pela entrega (padrão, como o PDF) ou dia cheio. */
+  mode?: PlanMode
+  /** Máquina da fila (para as observações dos dias). */
+  machineId?: string
   onRegister: (order: QueueOrder) => void
 }
 
 const COLUMNS = [
-  { title: 'Posição', className: 'w-28' },
+  { title: 'Ordem no dia', className: 'w-28' },
   { title: 'Produto' },
   { title: 'Lote' },
   { title: 'OP' },
@@ -64,13 +79,16 @@ export function DailyPlanTable({
   orders,
   referenceDate,
   capacity,
+  mode = 'entrega',
+  machineId,
   onRegister,
 }: DailyPlanTableProps) {
   const lateDays = buildLateDays(orders, referenceDate)
-  const weeks = buildDailyPlan(
-    orders.filter((order) => !order.late),
-    { start_date: referenceDate, capacity_seconds: capacity.daily_seconds },
-  )
+  const weeks = buildDailyPlan(orders.filter(isInDailyPlan), {
+    start_date: referenceDate,
+    capacity_seconds: capacity.daily_seconds,
+    mode,
+  })
   const lateTotals = lateDays.reduce<PlanTotals>(
     (total, day) => ({
       quantity: total.quantity + day.totals.quantity,
@@ -97,9 +115,9 @@ export function DailyPlanTable({
         <TableBody>
           {lateDays.length > 0 && (
             <>
-              <TableRow className="bg-red-100 hover:bg-red-100 dark:bg-red-950/50">
+              <TableRow className="bg-late-soft hover:bg-late-soft/60">
                 <TableCell colSpan={COLUMNS.length} className="py-2">
-                  <span className="flex items-center gap-2 font-semibold text-red-700 dark:text-red-400">
+                  <span className="flex items-center gap-2 font-semibold text-late-fg">
                     <TriangleAlertIcon className="size-4" aria-hidden />
                     Atrasados: sequenciamento pendente de dias que já passaram
                   </span>
@@ -109,8 +127,9 @@ export function DailyPlanTable({
                 <PlanDayRows
                   key={`late-${day.date}`}
                   day={day}
-                  totalOrders={orders.length}
                   referenceDate={referenceDate}
+                  mode={mode}
+                  machineId={machineId}
                   onRegister={onRegister}
                 />
               ))}
@@ -123,8 +142,9 @@ export function DailyPlanTable({
                 <PlanDayRows
                   key={day.date}
                   day={day}
-                  totalOrders={orders.length}
                   referenceDate={referenceDate}
+                  mode={mode}
+                  machineId={machineId}
                   onRegister={onRegister}
                 />
               ))}
@@ -144,13 +164,13 @@ export function DailyPlanTable({
 /** Plano de um único dia em tabela (usado no modal da visão em cards). */
 export function DailyPlanDayTable({
   day,
-  totalOrders,
   referenceDate,
+  mode = 'entrega',
   onRegister,
 }: {
-  day: PlanDayView
-  totalOrders: number
+  day: PlanDayView | LateDayView
   referenceDate: string
+  mode?: PlanMode
   onRegister: (order: QueueOrder) => void
 }) {
   return (
@@ -160,8 +180,8 @@ export function DailyPlanDayTable({
         <TableBody>
           <PlanDayRows
             day={day}
-            totalOrders={totalOrders}
             referenceDate={referenceDate}
+            mode={mode}
             onRegister={onRegister}
             showDayHeader={false}
           />
@@ -190,28 +210,47 @@ function PlanTableHeader() {
 
 function PlanDayRows({
   day,
-  totalOrders,
   referenceDate,
+  mode,
+  machineId,
   onRegister,
   showDayHeader = true,
 }: {
   day: PlanDayView | LateDayView
-  totalOrders: number
   referenceDate: string
+  mode: PlanMode
+  machineId?: string
   onRegister: (order: QueueOrder) => void
   showDayHeader?: boolean
 }) {
-  const move = useMoveOrder()
+  const reorder = useReorderQueue()
   const load = percent(day.totals.used_seconds, day.totals.capacity_seconds)
   const daysLate = 'days_late' in day ? day.days_late : null
+  const isLateDay = daysLate !== null
+  // Posição dentro do dia: 1º, 2º… entre as OPs que começam no dia.
+  const sequence = sequenceRows(day, isLateDay).map((row) => row.order)
+  const dayPosition = new Map(sequence.map((order, index) => [order.id, index]))
+
+  function moveInDay(orderId: string, position: number) {
+    const from = dayPosition.get(orderId)
+
+    if (from === undefined || from === position - 1) return
+
+    const ordered = moveItem(sequence, from, position - 1)
+
+    reorder.mutate({
+      machineId: ordered[0].machine_id,
+      ...dayOrderRequest(ordered, { date: day.date, referenceDate, mode, isLateDay }),
+    })
+  }
 
   return (
     <>
       {showDayHeader && daysLate !== null && (
-        <TableRow className="bg-red-50 hover:bg-red-50 dark:bg-red-950/30">
+        <TableRow className="bg-late-soft hover:bg-late-soft/60">
           <TableCell colSpan={COLUMNS.length} className="py-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-red-700 dark:text-red-400">
+              <span className="font-semibold text-late-fg">
                 {weekdayName(day.date)}, {formatCalendarDate(day.date)}
               </span>
               <Badge variant="destructive">
@@ -220,6 +259,15 @@ function PlanDayRows({
               <span className="text-xs text-muted-foreground">
                 {day.rows.length} OP(s) pendente(s)
               </span>
+              <DaySequenceButton day={day} isLateDay referenceDate={referenceDate} mode={mode} />
+              <MoveDayButton day={day} referenceDate={referenceDate} isLateDay />
+              {machineId && (
+                <DayNotesButton
+                  machineId={machineId}
+                  date={day.date}
+                  orders={[...new Map(day.rows.map((row) => [row.order.id, row.order])).values()]}
+                />
+              )}
               <span className="ml-auto flex items-center gap-2 text-xs">
                 <span className="tabular-nums text-muted-foreground">
                   {hours(day.totals.used_seconds)} de produção pendente
@@ -241,6 +289,20 @@ function PlanDayRows({
               </span>
               {day.date === referenceDate && <Badge>Hoje</Badge>}
               <span className="text-xs text-muted-foreground">{day.rows.length} OP(s)</span>
+              <DaySequenceButton
+                day={day}
+                isLateDay={false}
+                referenceDate={referenceDate}
+                mode={mode}
+              />
+              <MoveDayButton day={day} referenceDate={referenceDate} isLateDay={false} />
+              {machineId && (
+                <DayNotesButton
+                  machineId={machineId}
+                  date={day.date}
+                  orders={[...new Map(day.rows.map((row) => [row.order.id, row.order])).values()]}
+                />
+              )}
               <span className="ml-auto flex items-center gap-2 text-xs">
                 <span className="tabular-nums text-muted-foreground">
                   {hours(day.totals.used_seconds)} de {hours(day.totals.capacity_seconds)} ({load}%)
@@ -261,28 +323,38 @@ function PlanDayRows({
       )}
       {day.rows.map((row) => {
         const { order } = row
+        // Dias de atraso: do dia que devia sair até o dia em que está no plano
+        // (nos atrasados, até hoje).
+        const lateBy = daysBetween(order.due_date, isLateDay ? referenceDate : day.date)
 
         return (
           <TableRow
             key={`${order.id}-${day.date}`}
-            className={cn(row.late_finish && 'bg-red-50 hover:bg-red-100/70 dark:bg-red-950/30')}
+            className={cn(row.late_finish && 'bg-late-soft hover:bg-late-soft/60')}
           >
             <TableCell>
-              {row.starts ? (
+              {dayPosition.has(order.id) && row.starts ? (
                 <PositionControls
-                  position={row.index + 1}
-                  total={totalOrders}
+                  position={(dayPosition.get(order.id) ?? 0) + 1}
+                  total={sequence.length}
                   orderNumber={order.number}
-                  disabled={move.isPending}
-                  onMove={(position) => move.mutate({ orderId: order.id, position })}
+                  disabled={reorder.isPending || sequence.length < 2}
+                  onMove={(position) => moveInDay(order.id, position)}
                 />
+              ) : row.starts ? (
+                <span
+                  className="flex items-center gap-1 text-xs text-muted-foreground"
+                  title="OP atrasada encaixada nas horas livres; ordene no card de atrasados"
+                >
+                  encaixe
+                </span>
               ) : (
                 <span
                   className="flex items-center gap-1 text-xs text-muted-foreground"
                   title="Continuação da OP iniciada em um dia anterior"
                 >
                   <CornerDownRightIcon className="size-3.5" aria-hidden />
-                  {row.index + 1}
+                  continua
                 </span>
               )}
             </TableCell>
@@ -300,18 +372,41 @@ function PlanDayRows({
                 </span>
               </div>
             </TableCell>
-            <TableCell className="font-mono text-xs">{order.number}</TableCell>
+            <TableCell className="font-mono text-xs">
+              <div className="flex flex-col items-start gap-1">
+                {order.number}
+                <TransferredBadge order={order} />
+                <OwnTimesBadge order={order} />
+              </div>
+            </TableCell>
             <TableCell className="max-w-56 truncate" title={order.component}>
               {order.component}
             </TableCell>
             <TableCell className="whitespace-nowrap text-xs">{order.dimensions}</TableCell>
             <TableCell className="whitespace-nowrap">
-              <div className="flex flex-col gap-0.5">
-                {formatCalendarDate(order.due_date)}
-                {row.late_finish && row.finishes && (
-                  <span className="text-xs font-medium text-red-600 dark:text-red-400">
-                    {order.late ? 'Entrega vencida' : 'Termina após a entrega'}
-                  </span>
+              <div className="flex flex-col items-start gap-0.5">
+                {lateBy > 0 ? (
+                  <>
+                    <span className="text-xs text-muted-foreground">Devia sair</span>
+                    <span className="font-medium">{formatCalendarDate(order.due_date)}</span>
+                    <span
+                      className="rounded-md bg-late-soft px-1.5 py-0.5 text-xs font-medium text-late-fg tabular-nums"
+                      title={
+                        isLateDay
+                          ? `Entrega ${formatCalendarDate(order.due_date)}; ainda pendente hoje.`
+                          : `Entrega ${formatCalendarDate(order.due_date)}; planejada para ${formatCalendarDate(day.date)}.`
+                      }
+                    >
+                      {daysLabel(lateBy)} de atraso ·{' '}
+                      {hours(row.setup_seconds + row.production_seconds)}
+                    </span>
+                  </>
+                ) : (
+                  formatCalendarDate(order.due_date)
+                )}
+                <PlannedDayBadges order={order} />
+                {lateBy <= 0 && row.late_finish && row.finishes && (
+                  <span className="text-xs font-medium text-late-fg">Termina após a entrega</span>
                 )}
               </div>
             </TableCell>
@@ -337,10 +432,17 @@ function PlanDayRows({
             </TableCell>
             <TableCell className={NUM}>{formatClock(row.production_seconds)}</TableCell>
             <TableCell className="text-right">
-              <Button size="sm" variant="outline" onClick={() => onRegister(order)}>
-                <ClipboardCheckIcon aria-hidden />
-                Apontar
-              </Button>
+              <div className="flex justify-end gap-1.5">
+                <Button size="sm" variant="outline" onClick={() => onRegister(order)}>
+                  <ClipboardCheckIcon aria-hidden />
+                  Apontar
+                </Button>
+                <RowActionsMenu
+                  order={order}
+                  currentDate={day.date}
+                  referenceDate={referenceDate}
+                />
+              </div>
             </TableCell>
           </TableRow>
         )
@@ -370,7 +472,7 @@ function PlanTotalsRow({
     <TableRow
       className={cn(
         variant === 'late'
-          ? 'border-b-4 bg-red-100 hover:bg-red-100 dark:bg-red-950/50'
+          ? 'border-b-4 bg-late-soft hover:bg-late-soft/60'
           : week
             ? 'border-b-4 bg-primary/10 hover:bg-primary/10'
             : 'border-b-2 bg-muted/30 hover:bg-muted/30',

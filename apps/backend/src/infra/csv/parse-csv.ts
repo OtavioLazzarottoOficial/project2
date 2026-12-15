@@ -42,15 +42,17 @@ export function normalizeHeader(header: string) {
   return HEADER_ALIASES[key] ?? key;
 }
 
-function detectDelimiter(firstLine: string) {
-  const semicolons = firstLine.split(';').length;
-  const commas = firstLine.split(',').length;
+export function detectDelimiter(firstLine: string) {
+  // Vírgulas e pontos e vírgulas dentro de aspas não são separadores.
+  const unquoted = firstLine.replace(/"(?:[^"]|"")*"/g, '');
+  const semicolons = unquoted.split(';').length;
+  const commas = unquoted.split(',').length;
 
   return semicolons >= commas ? ';' : ',';
 }
 
 /** Divide o texto em registros respeitando aspas (campos podem ter quebras de linha). */
-function splitRecords(text: string, delimiter: string) {
+export function splitRecords(text: string, delimiter: string) {
   const records: Array<{ line: number; fields: string[] }> = [];
   let fields: string[] = [];
   let field = '';

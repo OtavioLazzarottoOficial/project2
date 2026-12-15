@@ -15,11 +15,17 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppFilaRouteImport } from './routes/_app/fila'
 import { Route as AppImportarRouteImport } from './routes/_app/importar'
+import { Route as AppLotesRouteImport } from './routes/_app/lotes'
 import { Route as AppMapaRouteImport } from './routes/_app/mapa'
 import { Route as AppMaquinasRouteImport } from './routes/_app/maquinas'
 import { Route as AppPainelRouteImport } from './routes/_app/painel'
+import { Route as AppProdutosRouteImport } from './routes/_app/produtos'
 import { Route as AppSequenciamentoRouteImport } from './routes/_app/sequenciamento'
+import { Route as AppTemposRouteImport } from './routes/_app/tempos'
 import { Route as AppUsuariosRouteImport } from './routes/_app/usuarios'
+import { Route as AppProdutosProductIdRouteImport } from './routes/_app/produtos_.$productId'
+import { Route as AppProdutosNovoRouteImport } from './routes/_app/produtos_.novo'
+import { Route as AppSequenciamentoImprimirRouteImport } from './routes/_app/sequenciamento_.imprimir'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -50,6 +56,11 @@ const AppImportarRoute = AppImportarRouteImport.update({
   path: '/importar',
   getParentRoute: () => AppRoute,
 } as any)
+const AppLotesRoute = AppLotesRouteImport.update({
+  id: '/lotes',
+  path: '/lotes',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppMapaRoute = AppMapaRouteImport.update({
   id: '/mapa',
   path: '/mapa',
@@ -65,9 +76,19 @@ const AppPainelRoute = AppPainelRouteImport.update({
   path: '/painel',
   getParentRoute: () => AppRoute,
 } as any)
+const AppProdutosRoute = AppProdutosRouteImport.update({
+  id: '/produtos',
+  path: '/produtos',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSequenciamentoRoute = AppSequenciamentoRouteImport.update({
   id: '/sequenciamento',
   path: '/sequenciamento',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppTemposRoute = AppTemposRouteImport.update({
+  id: '/tempos',
+  path: '/tempos',
   getParentRoute: () => AppRoute,
 } as any)
 const AppUsuariosRoute = AppUsuariosRouteImport.update({
@@ -75,6 +96,22 @@ const AppUsuariosRoute = AppUsuariosRouteImport.update({
   path: '/usuarios',
   getParentRoute: () => AppRoute,
 } as any)
+const AppProdutosProductIdRoute = AppProdutosProductIdRouteImport.update({
+  id: '/produtos_/$productId',
+  path: '/produtos/$productId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppProdutosNovoRoute = AppProdutosNovoRouteImport.update({
+  id: '/produtos_/novo',
+  path: '/produtos/novo',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSequenciamentoImprimirRoute =
+  AppSequenciamentoImprimirRouteImport.update({
+    id: '/sequenciamento_/imprimir',
+    path: '/sequenciamento/imprimir',
+    getParentRoute: () => AppRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -82,23 +119,35 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/fila': typeof AppFilaRoute
   '/importar': typeof AppImportarRoute
+  '/lotes': typeof AppLotesRoute
   '/mapa': typeof AppMapaRoute
   '/maquinas': typeof AppMaquinasRoute
   '/painel': typeof AppPainelRoute
+  '/produtos': typeof AppProdutosRoute
   '/sequenciamento': typeof AppSequenciamentoRoute
+  '/tempos': typeof AppTemposRoute
   '/usuarios': typeof AppUsuariosRoute
+  '/produtos/$productId': typeof AppProdutosProductIdRoute
+  '/produtos/novo': typeof AppProdutosNovoRoute
+  '/sequenciamento/imprimir': typeof AppSequenciamentoImprimirRoute
 }
 export interface FileRoutesByTo {
   '/connection': typeof ConnectionRoute
   '/login': typeof LoginRoute
   '/fila': typeof AppFilaRoute
   '/importar': typeof AppImportarRoute
+  '/lotes': typeof AppLotesRoute
   '/mapa': typeof AppMapaRoute
   '/maquinas': typeof AppMaquinasRoute
   '/painel': typeof AppPainelRoute
+  '/produtos': typeof AppProdutosRoute
   '/sequenciamento': typeof AppSequenciamentoRoute
+  '/tempos': typeof AppTemposRoute
   '/usuarios': typeof AppUsuariosRoute
   '/': typeof AppIndexRoute
+  '/produtos/$productId': typeof AppProdutosProductIdRoute
+  '/produtos/novo': typeof AppProdutosNovoRoute
+  '/sequenciamento/imprimir': typeof AppSequenciamentoImprimirRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -107,12 +156,18 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/_app/fila': typeof AppFilaRoute
   '/_app/importar': typeof AppImportarRoute
+  '/_app/lotes': typeof AppLotesRoute
   '/_app/mapa': typeof AppMapaRoute
   '/_app/maquinas': typeof AppMaquinasRoute
   '/_app/painel': typeof AppPainelRoute
+  '/_app/produtos': typeof AppProdutosRoute
   '/_app/sequenciamento': typeof AppSequenciamentoRoute
+  '/_app/tempos': typeof AppTemposRoute
   '/_app/usuarios': typeof AppUsuariosRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/produtos_/$productId': typeof AppProdutosProductIdRoute
+  '/_app/produtos_/novo': typeof AppProdutosNovoRoute
+  '/_app/sequenciamento_/imprimir': typeof AppSequenciamentoImprimirRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -122,23 +177,35 @@ export interface FileRouteTypes {
     | '/login'
     | '/fila'
     | '/importar'
+    | '/lotes'
     | '/mapa'
     | '/maquinas'
     | '/painel'
+    | '/produtos'
     | '/sequenciamento'
+    | '/tempos'
     | '/usuarios'
+    | '/produtos/$productId'
+    | '/produtos/novo'
+    | '/sequenciamento/imprimir'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/connection'
     | '/login'
     | '/fila'
     | '/importar'
+    | '/lotes'
     | '/mapa'
     | '/maquinas'
     | '/painel'
+    | '/produtos'
     | '/sequenciamento'
+    | '/tempos'
     | '/usuarios'
     | '/'
+    | '/produtos/$productId'
+    | '/produtos/novo'
+    | '/sequenciamento/imprimir'
   id:
     | '__root__'
     | '/_app'
@@ -146,12 +213,18 @@ export interface FileRouteTypes {
     | '/login'
     | '/_app/fila'
     | '/_app/importar'
+    | '/_app/lotes'
     | '/_app/mapa'
     | '/_app/maquinas'
     | '/_app/painel'
+    | '/_app/produtos'
     | '/_app/sequenciamento'
+    | '/_app/tempos'
     | '/_app/usuarios'
     | '/_app/'
+    | '/_app/produtos_/$productId'
+    | '/_app/produtos_/novo'
+    | '/_app/sequenciamento_/imprimir'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -204,6 +277,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppImportarRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/lotes': {
+      id: '/_app/lotes'
+      path: '/lotes'
+      fullPath: '/lotes'
+      preLoaderRoute: typeof AppLotesRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/mapa': {
       id: '/_app/mapa'
       path: '/mapa'
@@ -225,11 +305,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPainelRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/produtos': {
+      id: '/_app/produtos'
+      path: '/produtos'
+      fullPath: '/produtos'
+      preLoaderRoute: typeof AppProdutosRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/sequenciamento': {
       id: '/_app/sequenciamento'
       path: '/sequenciamento'
       fullPath: '/sequenciamento'
       preLoaderRoute: typeof AppSequenciamentoRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/tempos': {
+      id: '/_app/tempos'
+      path: '/tempos'
+      fullPath: '/tempos'
+      preLoaderRoute: typeof AppTemposRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/usuarios': {
@@ -239,29 +333,62 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppUsuariosRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/produtos_/$productId': {
+      id: '/_app/produtos_/$productId'
+      path: '/produtos/$productId'
+      fullPath: '/produtos/$productId'
+      preLoaderRoute: typeof AppProdutosProductIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/produtos_/novo': {
+      id: '/_app/produtos_/novo'
+      path: '/produtos/novo'
+      fullPath: '/produtos/novo'
+      preLoaderRoute: typeof AppProdutosNovoRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/sequenciamento_/imprimir': {
+      id: '/_app/sequenciamento_/imprimir'
+      path: '/sequenciamento/imprimir'
+      fullPath: '/sequenciamento/imprimir'
+      preLoaderRoute: typeof AppSequenciamentoImprimirRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
 interface AppRouteChildren {
   AppFilaRoute: typeof AppFilaRoute
   AppImportarRoute: typeof AppImportarRoute
+  AppLotesRoute: typeof AppLotesRoute
   AppMapaRoute: typeof AppMapaRoute
   AppMaquinasRoute: typeof AppMaquinasRoute
   AppPainelRoute: typeof AppPainelRoute
+  AppProdutosRoute: typeof AppProdutosRoute
   AppSequenciamentoRoute: typeof AppSequenciamentoRoute
+  AppTemposRoute: typeof AppTemposRoute
   AppUsuariosRoute: typeof AppUsuariosRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppProdutosProductIdRoute: typeof AppProdutosProductIdRoute
+  AppProdutosNovoRoute: typeof AppProdutosNovoRoute
+  AppSequenciamentoImprimirRoute: typeof AppSequenciamentoImprimirRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
   AppFilaRoute: AppFilaRoute,
   AppImportarRoute: AppImportarRoute,
+  AppLotesRoute: AppLotesRoute,
   AppMapaRoute: AppMapaRoute,
   AppMaquinasRoute: AppMaquinasRoute,
   AppPainelRoute: AppPainelRoute,
+  AppProdutosRoute: AppProdutosRoute,
   AppSequenciamentoRoute: AppSequenciamentoRoute,
+  AppTemposRoute: AppTemposRoute,
   AppUsuariosRoute: AppUsuariosRoute,
   AppIndexRoute: AppIndexRoute,
+  AppProdutosProductIdRoute: AppProdutosProductIdRoute,
+  AppProdutosNovoRoute: AppProdutosNovoRoute,
+  AppSequenciamentoImprimirRoute: AppSequenciamentoImprimirRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

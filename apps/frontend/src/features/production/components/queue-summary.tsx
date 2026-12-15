@@ -33,7 +33,7 @@ export function QueueSummary({ orders }: { orders: QueueOrder[] }) {
           <dd
             className={
               item.alert
-                ? 'text-xl font-semibold tabular-nums text-red-600 dark:text-red-400'
+                ? 'text-xl font-semibold tabular-nums text-late-fg'
                 : 'text-xl font-semibold tabular-nums'
             }
           >
