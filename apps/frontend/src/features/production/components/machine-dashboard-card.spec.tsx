@@ -68,24 +68,24 @@ describe('percent', () => {
 })
 
 describe('MachineDashboardCard', () => {
-  it('mostra o andamento da semana, a fila e a próxima OP', async () => {
+  it('mostra a semana, carga, término, apontado hoje e a próxima OP; o resto em detalhes', async () => {
     await renderCard(base)
 
     expect(screen.getByText('2 atrasada(s)')).toBeInTheDocument()
     expect(screen.getByText('Semana 23/11 a 27/11')).toBeInTheDocument()
     expect(screen.getByRole('progressbar')).toHaveAttribute('value', '25')
-    expect(screen.getByText('725 / 2.900')).toBeInTheDocument()
-    expect(screen.getByText('30,12 / 120,50')).toBeInTheDocument()
+    expect(screen.getByText('725 de 2.900 peças')).toBeInTheDocument()
+    expect(screen.getByText('1,3 d')).toBeInTheDocument()
+    expect(screen.getByText('30/11')).toBeInTheDocument()
     expect(screen.getByText('180 pç')).toBeInTheDocument()
+    expect(screen.getByText(/734224 - Montante Lat/)).toBeInTheDocument()
+    // Detalhes (dentro de "Mais detalhes").
+    expect(screen.getByText('30,12 / 120,50')).toBeInTheDocument()
     expect(screen.getByText('54,47')).toBeInTheDocument()
     // Produção 25.620 s + setup 6.906 s.
     expect(screen.getByText('0D 09:02:06')).toBeInTheDocument()
-    expect(screen.getByText(/734224 - Montante Lat/)).toBeInTheDocument()
-    expect(screen.getByText(/Entrega 12\/11\/2026 \(atrasada\)/)).toBeInTheDocument()
-    expect(screen.getByText('1,3 dia(s)')).toBeInTheDocument()
-    expect(screen.getByText('30/11/2026')).toBeInTheDocument()
-    expect(screen.getByText(/3 OP\(s\) previstas para terminar depois/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /Ver fila/ })).toHaveAttribute(
+    expect(screen.getByText('12/11/2026 · 56 pç')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Ver sequenciamento/ })).toHaveAttribute(
       'href',
       '/sequenciamento?maquina=m1',
     )

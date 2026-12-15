@@ -40,10 +40,7 @@ export function LotConfirmButtons({
         type="button"
         size={compact ? 'icon' : 'sm'}
         variant={confirmed ? 'default' : 'outline'}
-        className={cn(
-          compact && 'size-7',
-          confirmed && 'bg-emerald-600 text-white hover:bg-emerald-700',
-        )}
+        className={cn(compact && 'size-7', confirmed && 'bg-ok text-white hover:bg-ok')}
         aria-pressed={confirmed}
         disabled={confirm.isPending || confirmed}
         onClick={() => set(true)}

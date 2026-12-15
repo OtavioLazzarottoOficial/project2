@@ -17,7 +17,9 @@ export interface CorrectProducedQuantityUseCaseRequest {
 }
 
 export type CorrectProducedQuantityUseCaseResponse = Either<
-  ProductionOrderNotFoundError | NotAllowedError | InvalidProductionQuantityError,
+  | ProductionOrderNotFoundError
+  | NotAllowedError
+  | InvalidProductionQuantityError,
   { order: ProductionOrder; entry: ProductionEntry }
 >;
 

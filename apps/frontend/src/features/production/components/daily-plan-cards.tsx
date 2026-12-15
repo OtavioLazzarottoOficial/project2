@@ -1,12 +1,12 @@
-import { formatCalendarDate, formatDuration, formatNumber } from '@repo/shared/format'
+import { formatCalendarDate, formatNumber } from '@repo/shared/format'
 import {
   CalendarCheckIcon,
-  CalendarDaysIcon,
-  ClockAlertIcon,
-  HourglassIcon,
+  ChevronDownIcon,
   InboxIcon,
+  MessageSquareTextIcon,
   TriangleAlertIcon,
 } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
@@ -38,8 +38,11 @@ import { percent } from '../percent'
 import { hours, weekdayName } from '../plan-format'
 import type { FactoryCapacity, QueueOrder } from '../production-api'
 import { getDraggedOrders, isOrdersDrag, setDraggedOrders } from '../drag-orders'
+import { dayNotesQuery } from '../day-notes-api'
 import { usePlanOrderDays } from '../production-queries'
+import { DayNotesPanel } from './day-notes-panel'
 import { DaySequenceButton } from './day-sequence-dialog'
+import { OccupancyBar } from './occupancy-bar'
 import { MoveDayButton } from './move-day-dialog'
 import { DailyPlanDayTable } from './daily-plan-table'
 
@@ -51,6 +54,8 @@ interface DailyPlanCardsProps {
   /** Distribuição da fila: pela entrega (padrão, como o PDF) ou dia cheio. */
   mode?: PlanMode
   machineName?: string
+  /** Máquina da fila (para as observações dos dias). */
+  machineId?: string
   onRegister: (order: QueueOrder) => void
 }
 
@@ -71,10 +76,16 @@ export function DailyPlanCards({
   capacity,
   mode = 'entrega',
   machineName,
+  machineId,
   onRegister,
 }: DailyPlanCardsProps) {
+  const { data: notesByDate } = useQuery({
+    ...dayNotesQuery(machineId ?? ''),
+    enabled: Boolean(machineId),
+  })
   const [selected, setSelected] = useState<Selection | null>(null)
   const [fitLate, setFitLate] = useState(false)
+  const [showLate, setShowLate] = useState(false)
   const lateDays = buildLateDays(orders, referenceDate)
   // Semana seguinte vazia: lugar para soltar OPs ao reorganizar.
   const baseWeeks = appendEmptyWeeks(
@@ -158,80 +169,101 @@ export function DailyPlanCards({
       {lateDays.length > 0 && (
         <section
           aria-label="Sequenciamento atrasado"
-          className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50/60 p-4 dark:border-red-900/60 dark:bg-red-950/20"
+          className="flex flex-col gap-3 rounded-xl border border-l-4 border-late-border border-l-late bg-card p-3"
         >
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-red-700 dark:text-red-400">
-              <TriangleAlertIcon className="size-4" aria-hidden />
-              Atrasados
-            </h2>
-            <span className="text-xs text-red-700/80 tabular-nums dark:text-red-400/80">
-              {lateOrders} OP(s) pendente(s) de {lateDays.length} dia(s) · {hours(lateSeconds)} de
-              produção pendente · {hours(freeTotal)} livres no plano
-              {freeTotal >= lateSeconds
-                ? ' (cabem)'
-                : ` (faltam ${hours(lateSeconds - freeTotal)})`}
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              size="sm"
-              variant={fitLate ? 'default' : 'outline'}
-              aria-pressed={fitLate}
-              onClick={() => setFitLate(!fitLate)}
-            >
-              <CalendarCheckIcon aria-hidden />
-              {fitLate ? 'Encaixe nas horas livres ativo' : 'Encaixar atrasados nas horas livres'}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={planDays_.isPending}
-              onClick={holdAllLate}
-              title="Tira todos os atrasados daqui e guarda no card Para reorganizar, para você distribuir nos dias"
-            >
-              <InboxIcon aria-hidden />
-              Mandar todos para reorganizar
-            </Button>
-            {fit && fit.placements_by_order.size > 0 && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <TriangleAlertIcon className="size-4 shrink-0 text-late-fg" aria-hidden />
+            <p className="min-w-0 flex-1 text-sm">
+              <span className="font-semibold text-late-fg">{lateOrders} OP(s) atrasada(s)</span>{' '}
+              <span className="text-muted-foreground tabular-nums">
+                de {lateDays.length} dia(s) ({formatCalendarDate(lateDays[0].date).slice(0, 5)}
+                {lateDays.length > 1
+                  ? ` a ${formatCalendarDate(lateDays[lateDays.length - 1].date).slice(0, 5)}`
+                  : ''}
+                ) · {hours(lateSeconds)} ·{' '}
+                {freeTotal >= lateSeconds
+                  ? `cabem nas ${hours(freeTotal)} livres`
+                  : `faltam ${hours(lateSeconds - freeTotal)} além das livres`}
+              </span>
+            </p>
+            <div className="flex flex-wrap gap-2">
               <Button
                 size="sm"
-                disabled={planDays_.isPending}
-                onClick={applyFit}
-                title="Grava o encaixe: cada OP atrasada fica com o dia em que o encaixe a começa. Dá para ajustar depois com Mover para outro dia."
+                variant="ghost"
+                aria-expanded={showLate}
+                onClick={() => setShowLate(!showLate)}
+              >
+                {showLate ? 'Esconder dias' : 'Ver dias'}
+                <ChevronDownIcon
+                  className={cn('transition-transform', showLate && 'rotate-180')}
+                  aria-hidden
+                />
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                aria-pressed={fitLate}
+                onClick={() => {
+                  setFitLate(!fitLate)
+                  setShowLate(true)
+                }}
+                title="Simula o encaixe só nas horas que sobram de cada dia, sem empurrar as OPs em dia"
               >
                 <CalendarCheckIcon aria-hidden />
-                {planDays_.isPending ? 'Fixando…' : 'Fixar encaixe nos dias'}
+                {fitLate ? 'Tirar simulação' : 'Simular encaixe'}
               </Button>
-            )}
-            <p className="text-xs text-muted-foreground">
-              {fit
-                ? `Sugestão: ${hours(lateSeconds - fit.unfitted_seconds)} encaixadas nas horas livres${fit.unfitted_seconds > 0 ? ` · ${hours(fit.unfitted_seconds)} sem espaço` : ''}. As OPs em dia não mudam e os atrasos continuam aqui até o apontamento.`
-                : 'Simula o encaixe só nas horas que sobram de cada dia, sem empurrar as OPs em dia.'}
-            </p>
-          </div>
-          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-            {lateDays.map((day) => (
-              // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- arrastar é atalho; o mesmo se faz pelo seletor de dia
-              <li
-                key={day.date}
-                draggable
-                onDragStart={(event) =>
-                  setDraggedOrders(
-                    event,
-                    day.rows.map((row) => row.order.id),
-                  )
-                }
-                title="Arraste para um dia da semana ou para o card Para reorganizar"
+              {fit && fit.placements_by_order.size > 0 && (
+                <Button
+                  size="sm"
+                  disabled={planDays_.isPending}
+                  onClick={applyFit}
+                  title="Grava o encaixe: cada OP atrasada fica com o dia em que o encaixe a começa"
+                >
+                  {planDays_.isPending ? 'Fixando…' : 'Fixar encaixe'}
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={planDays_.isPending}
+                onClick={holdAllLate}
+                title="Tira os atrasados daqui e guarda no card Para reorganizar, para você distribuir nos dias"
               >
-                <LateDayCard
-                  day={day}
-                  fit={fit}
-                  onOpen={() => setSelected({ kind: 'late', date: day.date })}
-                />
-              </li>
-            ))}
-          </ul>
+                <InboxIcon aria-hidden />
+                Reorganizar
+              </Button>
+            </div>
+          </div>
+          {fit && (
+            <p className="text-xs text-muted-foreground">
+              Simulação: {hours(lateSeconds - fit.unfitted_seconds)} encaixadas nas horas livres
+              {fit.unfitted_seconds > 0 ? ` · ${hours(fit.unfitted_seconds)} sem espaço` : ''}.
+            </p>
+          )}
+          {showLate && (
+            <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+              {lateDays.map((day) => (
+                // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- arrastar é atalho; o mesmo se faz pelo seletor de dia
+                <li
+                  key={day.date}
+                  draggable
+                  onDragStart={(event) =>
+                    setDraggedOrders(
+                      event,
+                      day.rows.map((row) => row.order.id),
+                    )
+                  }
+                  title="Arraste para um dia da semana ou para o card Para reorganizar"
+                >
+                  <LateDayCard
+                    day={day}
+                    fit={fit}
+                    onOpen={() => setSelected({ kind: 'late', date: day.date })}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
 
@@ -243,9 +275,8 @@ export function DailyPlanCards({
               {formatCalendarDate(week.end).slice(0, 5)}
             </h2>
             <span className="text-xs text-muted-foreground tabular-nums">
-              {formatNumber(week.totals.area_m2)} m² · {hours(week.totals.used_seconds)} de{' '}
-              {hours(week.totals.capacity_seconds)} ·{' '}
-              <span className="font-medium text-emerald-700 dark:text-emerald-400">
+              {hours(week.totals.used_seconds)} de {hours(week.totals.capacity_seconds)} ·{' '}
+              <span className="font-medium text-ok-fg">
                 {hours(Math.max(0, week.totals.capacity_seconds - week.totals.used_seconds))} livres
               </span>
             </span>
@@ -278,12 +309,14 @@ export function DailyPlanCards({
                 }}
                 className={cn(
                   'rounded-xl transition-shadow',
-                  dropDate === day.date && 'ring-4 ring-violet-500',
+                  dropDate === day.date && 'ring-4 ring-primary/50',
                 )}
               >
                 <DayCard
                   day={day}
                   isToday={day.date === referenceDate}
+                  capacity={capacity}
+                  noteCount={notesByDate?.get(day.date)?.length ?? 0}
                   onOpen={() => setSelected({ kind: 'plan', date: day.date })}
                 />
               </li>
@@ -325,13 +358,24 @@ export function DailyPlanCards({
               />
             </div>
             {lateDay && fit && <PlacementList day={lateDay} fit={fit} />}
-            <div className="min-h-0 overflow-y-auto">
+            <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
               <DailyPlanDayTable
                 day={openDay}
                 referenceDate={referenceDate}
                 mode={mode}
                 onRegister={onRegister}
               />
+              {machineId && (
+                <div className="rounded-xl border p-4">
+                  <DayNotesPanel
+                    machineId={machineId}
+                    date={openDay.date}
+                    orders={[
+                      ...new Map(openDay.rows.map((row) => [row.order.id, row.order])).values(),
+                    ]}
+                  />
+                </div>
+              )}
             </div>
           </DialogContent>
         )}
@@ -371,7 +415,7 @@ function PlacementList({ day, fit }: { day: LateDayView; fit: LateFit }) {
                   : 'sem espaço nas horas livres'}
               </span>
               {placements.length > 0 && missing > 0 && (
-                <span className="font-medium text-red-600 dark:text-red-400">
+                <span className="font-medium text-late-fg">
                   faltam {formatNumber(missing, 0)} pç
                 </span>
               )}
@@ -395,15 +439,6 @@ function LateDayCard({
   const fullyPlaced = fit
     ? day.rows.filter((row) => placedQuantity(fit, row.order.id) >= row.quantity).length
     : 0
-  const placedDates = fit
-    ? [
-        ...new Set(
-          day.rows.flatMap((row) =>
-            (fit.placements_by_order.get(row.order.id) ?? []).map((placement) => placement.date),
-          ),
-        ),
-      ].sort()
-    : []
 
   return (
     <button
@@ -412,48 +447,26 @@ function LateDayCard({
       aria-label={`Ver sequenciamento atrasado de ${weekdayName(day.date)}, ${formatCalendarDate(day.date)}`}
       className="block h-full w-full rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <Card className="h-full ring-red-300 transition-colors hover:bg-red-50 dark:ring-red-900 dark:hover:bg-red-950/40">
+      <Card size="sm" className="h-full transition-colors hover:bg-late-soft/60">
         <CardHeader>
-          <CardDescription className="flex items-center gap-1.5">
-            <CalendarDaysIcon className="size-3.5" aria-hidden />
-            {weekdayName(day.date)}
-            <Badge variant="destructive" className="ml-auto">
-              Atrasado
-            </Badge>
-          </CardDescription>
-          <CardTitle className="text-2xl tabular-nums text-red-700 dark:text-red-400">
-            {formatCalendarDate(day.date)}
+          <CardDescription>{weekdayName(day.date)}</CardDescription>
+          <CardTitle className="text-xl tabular-nums text-late-fg">
+            {formatCalendarDate(day.date).slice(0, 5)}
           </CardTitle>
         </CardHeader>
-        <CardContent className="flex flex-col gap-3 text-sm">
-          <p className="flex items-center gap-1.5 font-medium text-red-700 dark:text-red-400">
-            <ClockAlertIcon className="size-4" aria-hidden />
-            {daysLabel(day.days_late)} de atraso
+        <CardContent className="flex flex-col gap-1 text-xs">
+          <p className="font-medium text-late-fg">{daysLabel(day.days_late)} de atraso</p>
+          <p className="text-muted-foreground tabular-nums">
+            {day.rows.length} OP(s) · {hours(day.totals.used_seconds)}
           </p>
-          <p className="text-xs text-muted-foreground">
-            Há sequenciamento pendente deste dia que não foi feito.
-          </p>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-muted-foreground">{day.rows.length} OP(s) pendente(s)</span>
-            <span className="font-medium tabular-nums">{formatNumber(day.totals.area_m2)} m²</span>
-          </div>
-          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
-            <span>Saldo {formatNumber(day.totals.quantity, 0)} pç</span>
-            <span>Pendente {formatDuration(day.totals.used_seconds)}</span>
-          </div>
           {fit && (
             <p
               className={cn(
-                'flex items-center gap-1.5 text-xs font-medium',
-                fullyPlaced === day.rows.length
-                  ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-amber-700 dark:text-amber-400',
+                'font-medium',
+                fullyPlaced === day.rows.length ? 'text-ok-fg' : 'text-warn-fg',
               )}
             >
-              <CalendarCheckIcon className="size-3.5 shrink-0" aria-hidden />
-              {placedDates.length
-                ? `Encaixe: ${placedDates.map((date) => formatCalendarDate(date).slice(0, 5)).join(', ')} · ${fullyPlaced} de ${day.rows.length} OP(s) completa(s)`
-                : 'Sem horas livres para encaixar'}
+              Encaixe: {fullyPlaced} de {day.rows.length} OP(s)
             </p>
           )}
         </CardContent>
@@ -465,13 +478,17 @@ function LateDayCard({
 function DayCard({
   day,
   isToday,
+  capacity,
+  noteCount,
   onOpen,
 }: {
   day: PlanDayView
   isToday: boolean
+  capacity: FactoryCapacity
+  /** Observações do PCP neste dia. */
+  noteCount: number
   onOpen: () => void
 }) {
-  const load = percent(day.totals.used_seconds, day.totals.capacity_seconds)
   // OPs (ou partes) feitas depois da entrega: atrasadas neste dia.
   const afterDue = day.rows.filter((row) => row.order.due_date < day.date)
   const lateCount = new Set(afterDue.map((row) => row.order.id)).size
@@ -479,12 +496,16 @@ function DayCard({
     (total, row) => total + row.setup_seconds + row.production_seconds,
     0,
   )
-  const fittedLate = day.rows.filter((row) => row.order.late)
-  const fittedSeconds = fittedLate.reduce(
-    (total, row) => total + row.setup_seconds + row.production_seconds,
-    0,
-  )
   const free = freeSeconds(day.totals)
+  const orderCount = new Set(day.rows.map((row) => row.order.id)).size
+
+  // Um aviso só: atraso > horas livres > dia cheio.
+  const notice =
+    lateCount > 0
+      ? { tone: 'text-late-fg', text: `${lateCount} atrasada(s) · ${hours(lateSeconds)}` }
+      : free > 0
+        ? { tone: 'text-ok-fg', text: `${hours(free)} livres` }
+        : { tone: 'text-muted-foreground', text: 'Dia cheio' }
 
   return (
     <button
@@ -494,66 +515,45 @@ function DayCard({
       className="block h-full w-full rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <Card
+        size="sm"
         className={cn(
-          'h-full transition-colors hover:bg-muted/50',
+          'h-full transition-colors hover:bg-accent/50',
           isToday && 'ring-2 ring-primary',
+          orderCount === 0 && 'border border-dashed bg-transparent ring-0',
         )}
       >
         <CardHeader>
           <CardDescription className="flex items-center gap-1.5">
-            <CalendarDaysIcon className="size-3.5" aria-hidden />
             {weekdayName(day.date)}
-            {isToday && <Badge className="ml-auto">Hoje</Badge>}
-          </CardDescription>
-          <CardTitle className="text-2xl tabular-nums">{formatCalendarDate(day.date)}</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3 text-sm">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-muted-foreground">{day.rows.length} OP(s)</span>
-            <span className="font-medium tabular-nums">{formatNumber(day.totals.area_m2)} m²</span>
-          </div>
-          <div className="flex flex-col gap-1">
-            <div className="flex justify-between text-xs text-muted-foreground tabular-nums">
-              <span>Ocupação</span>
-              <span>
-                {hours(day.totals.used_seconds)} de {hours(day.totals.capacity_seconds)} ({load}%)
-              </span>
-            </div>
-            <progress
-              aria-label={`Ocupação do dia ${formatCalendarDate(day.date)}: ${load}%`}
-              max={100}
-              value={load}
-              className="h-2 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary"
-            />
-          </div>
-          {fittedLate.length > 0 && (
-            <p className="flex items-center gap-1.5 rounded-md bg-red-50 px-2 py-1 text-xs font-medium text-red-700 tabular-nums dark:bg-red-950/40 dark:text-red-400">
-              <CalendarCheckIcon className="size-3.5" aria-hidden />
-              {`+${hours(fittedSeconds)} de atrasados (${new Set(fittedLate.map((row) => row.order.id)).size} OP)`}
-            </p>
-          )}
-          <p
-            className={cn(
-              'flex items-center gap-1.5 text-xs font-medium tabular-nums',
-              free > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground',
-            )}
-          >
-            <HourglassIcon className="size-3.5" aria-hidden />
-            {free > 0 ? `${hours(free)} livres` : 'Sem horas livres'}
-          </p>
-          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
-            <span>
-              {day.rows.length === 0
-                ? 'Dia sem carga'
-                : `Produção ${formatDuration(day.totals.production_seconds)}`}
+            {isToday && <Badge className="ml-1">Hoje</Badge>}
+            <span className="ml-auto flex items-center gap-2 tabular-nums">
+              {noteCount > 0 && (
+                <span
+                  className="flex items-center gap-0.5 text-primary"
+                  title={`${noteCount} observação(ões) neste dia`}
+                >
+                  <MessageSquareTextIcon className="size-3.5" aria-hidden />
+                  {noteCount}
+                </span>
+              )}
+              {orderCount ? `${orderCount} OPs` : ''}
             </span>
-            {lateCount > 0 && (
-              <span className="flex items-center gap-1 font-medium text-red-600 dark:text-red-400">
-                <TriangleAlertIcon className="size-3.5" aria-hidden />
-                {lateCount} após a entrega ({hours(lateSeconds)})
-              </span>
-            )}
-          </div>
+          </CardDescription>
+          <CardTitle className="text-xl tabular-nums">
+            {formatCalendarDate(day.date).slice(0, 5)}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2 text-xs">
+          <OccupancyBar
+            usedSeconds={day.totals.used_seconds}
+            capacity={capacity}
+            label={`Ocupação do dia ${formatCalendarDate(day.date)}`}
+            showLegend={false}
+          />
+          <p className={cn('flex items-center gap-1.5 font-medium tabular-nums', notice.tone)}>
+            {lateCount > 0 && <TriangleAlertIcon className="size-3.5" aria-hidden />}
+            {notice.text}
+          </p>
         </CardContent>
       </Card>
     </button>

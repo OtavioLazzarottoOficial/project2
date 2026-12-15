@@ -18,6 +18,10 @@ export class ProductionOrderPresenter {
       planned_date: order.planned_date,
       /** No card "Para reorganizar" (fora dos dias do plano). */
       on_hold: order.on_hold,
+      /** Tempos ajustados pelo PCP (não vêm mais do ERP). */
+      times_overridden: order.times_overridden,
+      /** OP digitada na mão (não veio de PDF/CSV). */
+      manual: order.imported_file_id === null,
       product: order.product,
       schedule_date: order.schedule_date,
       lot: order.lot,

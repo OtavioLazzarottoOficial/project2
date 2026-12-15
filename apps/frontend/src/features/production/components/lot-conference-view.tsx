@@ -1,8 +1,6 @@
 import { formatCalendarDate, formatNumber } from '@repo/shared/format'
-import { CogIcon } from 'lucide-react'
 import { useId, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Dialog,
@@ -29,7 +27,7 @@ import {
 } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 import type { LotConference, LotStatus } from '../lot-conference'
-import { shortDate, STATUS, STATUS_ORDER, statusDetail } from '../lot-status'
+import { shortDate, STATUS, STATUS_GROUPS, type StatusGroupKey, statusDetail } from '../lot-status'
 import { SECTOR_LABELS, SECTORS, type SectorTarget } from '../lot-schedules-api'
 import { inPeriod, listMonths, monthLabel, weeksOfMonth } from '../lot-period'
 import { LotConfirmButtons } from './lot-confirm-buttons'
@@ -59,7 +57,8 @@ export function LotConferenceView({ items }: { items: LotConference[] }) {
   const [line, setLine] = useState<string | null>(null)
   const monthId = useId()
   const weekId = useId()
-  const [status, setStatus] = useState<LotStatus | null>(null)
+  const lineId = useId()
+  const [group, setGroup] = useState<StatusGroupKey | null>(null)
   // Começa no mês atual quando há lotes com Usi nele; senão, mostra todos.
   const [month, setMonth] = useState<string | null>(() =>
     items.some((item) => item.deadline?.startsWith(currentMonth())) ? currentMonth() : null,
@@ -71,7 +70,9 @@ export function LotConferenceView({ items }: { items: LotConference[] }) {
   const weeks = month ? weeksOfMonth(month) : []
   const week = weeks.find((item) => item.start === weekStart) ?? null
   const inScope = inLine.filter((item) => inPeriod(item.deadline, month, week))
-  const visible = inScope.filter((item) => !status || item.status === status)
+  const groupStatuses = STATUS_GROUPS.find((item) => item.key === group)?.statuses as
+    readonly LotStatus[] | undefined
+  const visible = inScope.filter((item) => !groupStatuses || groupStatuses.includes(item.status))
   const open = items.find((item) => item.key === openKey)
   const counts = new Map<LotStatus, number>()
   const weekCount = (start: string, end: string) =>
@@ -85,24 +86,67 @@ export function LotConferenceView({ items }: { items: LotConference[] }) {
 
   return (
     <div className="flex flex-col gap-4">
-      {lines.length > 1 && (
-        <fieldset className="inline-flex w-fit flex-wrap rounded-lg border bg-muted p-0.5">
-          <legend className="sr-only">Linha de produção</legend>
-          {[null, ...lines].map((value) => (
-            <Button
-              key={value ?? 'todas'}
-              size="sm"
-              variant={line === value ? 'default' : 'ghost'}
-              aria-pressed={line === value}
-              onClick={() => setLine(value)}
+      <dl
+        className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
+        aria-label="Resumo por situação"
+      >
+        {STATUS_GROUPS.map((item) => {
+          const count = item.statuses.reduce(
+            (total, value) => total + (counts.get(value as LotStatus) ?? 0),
+            0,
+          )
+          const active = group === item.key
+
+          return (
+            <button
+              key={item.key}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setGroup(active ? null : item.key)}
+              className={cn(
+                'rounded-xl border bg-card px-4 py-3 text-left transition-colors outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring',
+                active && 'ring-2 ring-primary',
+                item.tone === 'late' && count > 0 && 'border-late-border bg-late-soft',
+              )}
             >
-              {value ?? 'Todas as linhas'}
-            </Button>
-          ))}
-        </fieldset>
-      )}
+              <dt className="text-xs text-muted-foreground">{item.label}</dt>
+              <dd
+                className={cn(
+                  'text-2xl font-semibold tabular-nums',
+                  count > 0 && item.tone === 'late' && 'text-late-fg',
+                  count > 0 && item.tone === 'warn' && 'text-warn-fg',
+                  count > 0 && item.tone === 'ok' && 'text-ok-fg',
+                )}
+              >
+                {count}
+              </dd>
+            </button>
+          )
+        })}
+      </dl>
 
       <div className="flex flex-wrap items-end gap-3">
+        {lines.length > 1 && (
+          <div className="grid gap-1.5">
+            <Label htmlFor={lineId}>Linha</Label>
+            <Select
+              value={line ?? ALL}
+              onValueChange={(value) => setLine(value === ALL ? null : value)}
+            >
+              <SelectTrigger id={lineId} className="w-56">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>Todas as linhas</SelectItem>
+                {lines.map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {value}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
         <div className="grid gap-1.5">
           <Label htmlFor={monthId}>Mês (data Usi)</Label>
           <Select
@@ -150,33 +194,23 @@ export function LotConferenceView({ items }: { items: LotConference[] }) {
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-2" aria-label="Filtrar por situação">
-        <Button
-          size="sm"
-          variant={status === null ? 'default' : 'outline'}
-          aria-pressed={status === null}
-          onClick={() => setStatus(null)}
-        >
-          Todos ({inScope.length})
-        </Button>
-        {STATUS_ORDER.filter((value) => counts.get(value)).map((value) => (
-          <Button
-            key={value}
-            size="sm"
-            variant={status === value ? 'default' : 'outline'}
-            aria-pressed={status === value}
-            onClick={() => setStatus(status === value ? null : value)}
-          >
-            {STATUS[value].label} ({counts.get(value)})
-          </Button>
-        ))}
-      </div>
-
       {visible.length === 0 ? (
         <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
           {month
             ? 'Nenhum lote com data Usi neste período e situação. Lotes já concluídos ("ok") ou sem data só aparecem em "Todos os meses".'
             : 'Nenhum lote nesta situação.'}
+          {group && (
+            <>
+              {' '}
+              <button
+                type="button"
+                className="font-medium text-primary underline"
+                onClick={() => setGroup(null)}
+              >
+                Mostrar todos
+              </button>
+            </>
+          )}
         </p>
       ) : (
         <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -188,64 +222,55 @@ export function LotConferenceView({ items }: { items: LotConference[] }) {
                 aria-label={`Ver lote ${item.lot} (${item.line})`}
                 className="block h-full w-full rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <Card className={cn('h-full transition-colors', STATUS[item.status].card)}>
+                <Card
+                  size="sm"
+                  className={cn(
+                    'h-full transition-colors hover:bg-accent/50',
+                    STATUS[item.status].card,
+                  )}
+                >
                   <CardHeader>
                     <CardDescription className="flex items-center justify-between gap-2">
                       <span className="truncate">{item.line}</span>
                       <StatusBadge status={item.status} />
                     </CardDescription>
-                    <CardTitle className="text-2xl tabular-nums">Lote {item.lot}</CardTitle>
+                    <CardTitle className="text-xl tabular-nums">Lote {item.lot}</CardTitle>
                   </CardHeader>
-                  <CardContent className="flex flex-col gap-3 text-sm">
-                    <p
-                      className="line-clamp-2 text-xs text-muted-foreground"
-                      title={item.products.join('\n')}
-                    >
+                  <CardContent className="flex flex-col gap-1.5 text-xs">
+                    <p className="truncate text-muted-foreground" title={item.products.join('\n')}>
                       {item.products[0]}
                       {item.products.length > 1 && ` + ${item.products.length - 1}`}
                     </p>
-                    <dl className="grid grid-cols-2 gap-2 tabular-nums">
-                      <div className="rounded-md border bg-card p-2">
-                        <dt className="text-xs text-muted-foreground">Usi (planilha)</dt>
-                        <dd className="font-semibold">
-                          {item.target_done ? 'ok' : item.deadline ? shortDate(item.deadline) : '—'}
-                        </dd>
-                      </div>
-                      <div
+                    <p className="tabular-nums">
+                      <span className="text-muted-foreground">Usi </span>
+                      <span className="font-medium">
+                        {item.target_done ? 'ok' : item.deadline ? shortDate(item.deadline) : '—'}
+                      </span>
+                      <span className="text-muted-foreground"> · Seq. </span>
+                      <span
                         className={cn(
-                          'rounded-md border bg-card p-2',
-                          item.status === 'late' &&
-                            'border-red-400 bg-red-100 text-red-800 dark:border-red-800 dark:bg-red-950/60 dark:text-red-300',
+                          'font-medium',
+                          (item.status === 'late' || item.status === 'overdue') && 'text-late-fg',
                         )}
                       >
-                        <dt className="text-xs text-muted-foreground">Sequenciamento</dt>
-                        <dd className="font-semibold">
-                          {item.orders.length === 0
-                            ? '—'
-                            : item.status === 'overdue'
-                              ? 'Atrasado'
-                              : item.finish
-                                ? shortDate(item.finish)
-                                : '—'}
-                        </dd>
-                      </div>
-                    </dl>
+                        {item.orders.length === 0
+                          ? '—'
+                          : item.status === 'overdue'
+                            ? 'atrasado'
+                            : item.finish
+                              ? shortDate(item.finish)
+                              : '—'}
+                      </span>
+                    </p>
                     <p
                       className={cn(
-                        'text-xs font-medium',
                         item.status === 'late' || item.status === 'overdue'
-                          ? 'text-red-700 dark:text-red-400'
+                          ? 'font-medium text-late-fg'
                           : 'text-muted-foreground',
                       )}
                     >
                       {statusDetail(item)}
                     </p>
-                    {item.orders.length > 0 && (
-                      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                        <CogIcon className="size-3.5" aria-hidden />
-                        {item.orders.length} OP(s) em {item.machines.length} máquina(s)
-                      </p>
-                    )}
                   </CardContent>
                 </Card>
               </button>
@@ -339,8 +364,7 @@ export function LotConferenceView({ items }: { items: LotConference[] }) {
                           <TableRow
                             key={order.id}
                             className={cn(
-                              (overdue || afterDeadline) &&
-                                'bg-red-50 hover:bg-red-100/70 dark:bg-red-950/30',
+                              (overdue || afterDeadline) && 'bg-late-soft hover:bg-late-soft/60',
                             )}
                           >
                             <TableCell className="whitespace-nowrap">{machine.name}</TableCell>
@@ -358,11 +382,7 @@ export function LotConferenceView({ items }: { items: LotConference[] }) {
                               {overdue ? (
                                 <Badge variant="destructive">Entrega vencida</Badge>
                               ) : finish ? (
-                                <span
-                                  className={cn(
-                                    afterDeadline && 'font-semibold text-red-700 dark:text-red-400',
-                                  )}
-                                >
+                                <span className={cn(afterDeadline && 'font-semibold text-late-fg')}>
                                   {formatCalendarDate(finish)}
                                 </span>
                               ) : (

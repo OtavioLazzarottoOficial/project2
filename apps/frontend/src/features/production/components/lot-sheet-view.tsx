@@ -39,9 +39,8 @@ const SECTOR_HEADERS: Record<Sector, string> = {
   embalagem: 'Emb. Real',
 }
 
-const GREEN_ROW =
-  'bg-emerald-100/80 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/60'
-const RED_ROW = 'bg-red-100/80 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-950/60'
+const GREEN_ROW = 'bg-ok-soft hover:bg-ok-soft/60'
+const RED_ROW = 'bg-late-soft hover:bg-late-soft/60'
 
 /** Cor da linha: verde = lote ok; vermelho = atrasado; em dia fica sem cor. */
 const ROW_TONE: Partial<Record<LotStatus, string>> = {
@@ -53,7 +52,7 @@ const ROW_TONE: Partial<Record<LotStatus, string>> = {
 }
 
 /** Planilha "ok" mas ainda com saldo: só a célula Usi fica amarela. */
-const DIVERGENT_USI = 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300'
+const DIVERGENT_USI = 'bg-warn-soft text-warn-fg'
 
 const CELL = 'border border-border px-2 py-1 align-middle'
 const HEAD = cn(CELL, 'bg-muted font-semibold whitespace-nowrap text-left')
@@ -266,10 +265,9 @@ export function LotSheetView({ items }: { items: LotConference[] }) {
       <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <span>Valores como estão na planilha importada.</span>
         <span>
-          <strong className="text-emerald-700 dark:text-emerald-400">Verde</strong> = lote ok
-          (planilha "ok", todas as OPs produzidas ou joinha do PCP);{' '}
-          <strong className="text-red-700 dark:text-red-400">vermelho</strong> = atrasado; sem cor =
-          em dia. Usi amarelo = planilha "ok" com saldo.
+          <strong className="text-ok-fg">Verde</strong> = lote ok (planilha "ok", todas as OPs
+          produzidas ou joinha do PCP); <strong className="text-late-fg">vermelho</strong> =
+          atrasado; sem cor = em dia. Usi amarelo = planilha "ok" com saldo.
         </span>
       </p>
     </div>

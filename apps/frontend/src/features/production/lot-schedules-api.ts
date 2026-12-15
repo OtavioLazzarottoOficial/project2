@@ -1,6 +1,7 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { api } from '@/lib/api-client'
+import { productKeys } from '../products/products-api'
 
 export const SECTORS = [
   'otm',
@@ -48,6 +49,15 @@ const importLotSchedulesResultSchema = z.object({
   lots: z.number(),
   rows: z.number(),
   warnings: z.array(z.object({ line: z.number(), message: z.string() })),
+  /** Quantidades por produto preenchidas com a planilha (null se falhou). */
+  products: z
+    .object({
+      components_filled: z.number(),
+      products_updated: z.array(z.string()),
+      components_still_missing: z.number(),
+    })
+    .nullable()
+    .optional(),
 })
 export type ImportLotSchedulesResult = z.infer<typeof importLotSchedulesResultSchema>
 
@@ -180,6 +190,10 @@ export function useImportLotSchedules() {
   return useMutation({
     mutationFn: lotSchedulesApi.import,
     meta: { skipErrorToast: true },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: lotSchedulesKey }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: lotSchedulesKey })
+      // A planilha completa a quantidade por produto das peças cadastradas.
+      await queryClient.invalidateQueries({ queryKey: productKeys.all })
+    },
   })
 }

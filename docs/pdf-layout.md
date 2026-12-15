@@ -13,14 +13,26 @@ API: `POST /production-orders/import/pdf`, multipart, campo `files` (até 20 arq
 | 1ª coluna | `produto` | Quebras de linha viram espaço. O `\|` no fim do nome é removido |
 | `Prog - Lote` (`01/11/2026 - 1144`) | `programacao`, `lote` | |
 | `OP`, `Componente`, `Dimensoes`, `m2` | `op`, `componente`, `dimensoes`, `m2` | |
-| `Atv. Anterior`, `Nec`, `Rea`, `PC/Ciclo`, `T.Setup` | mesmas colunas do CSV | `Qtd Pendente` e `Sal` não são importados (Sal = Nec − Rea) |
+| `Atv. Anterior`, `Nec`, `Rea`, `PC/Ciclo`, `T.Setup` | mesmas colunas do CSV | Em grupos `QNT`, `Qtd Pendente` e `Sal` não são importados (Sal = Nec − Rea) |
 | `T. Para 1 PC` | `t_peca` | Ver abaixo |
+
+**Unidade do grupo.** Depois da data de entrega vem a unidade de `Nec`, `Rea` e `Sal`: `QNT` (peças) ou, por exemplo, `LINEAR` (metros). Fora de `QNT`, as peças da OP estão em `Qtd Pendente`, e é sobre ela que o ERP calcula o T. Produção. Nesses grupos, `nec` recebe `Qtd Pendente` e `rea` é convertido de metros para peças pela medida de cada peça (Nec ÷ Qtd Pendente), arredondado. `Atv. Anterior` já vem em peças.
 
 Linhas de total, "Resumo Por Data", "Resumo Por Lotes" e "Resumo Para Serraria" são ignoradas.
 
 **Tempo por peça.** O PDF mostra o tempo sem a fração de segundo: 19,5 s aparece como `00:00:19`. Como T. Produção = Sal × T. para 1 PC (RN-013) é exato, o leitor recupera a fração dividindo T. Produção por Sal, desde que o resultado arredonde para o valor exibido. Sem isso, os totais do mapa não bateriam com o PDF.
 
 **Bitola.** O PDF não traz a bitola de cada OP, só o resumo da serraria. OPs criadas pelo PDF ficam sem bitola. Na reimportação de uma OP que já existe, a bitola cadastrada (vinda do CSV) é mantida.
+
+## Cadastro de produtos
+
+Depois de gravar as OPs, a importação (PDF ou CSV) completa o cadastro de produtos (RF-010). Uma falha aqui não desfaz a importação.
+
+- Produto `9638BN - Cama King ...` → código `9638BN` e nome. Peça `683118 - Barra Laminada` → código `683118` e descrição. O que não está no formato "código - nome" é ignorado e aparece no resumo.
+- Produto que não existe é criado. Produto que existe ganha só as peças (por máquina) que ainda não tem. Nada do que já está cadastrado é alterado.
+- Dimensões, máquina, setup, tempo por peça e peças por ciclo vêm da OP. O tempo por peça é o da OP com mais peças, que tem a fração mais exata. A bitola fica vazia no PDF.
+- Quantidade por produto: Nec da OP ÷ quantidade do lote na planilha de prazos por lote, quando o lote tem esse produto e a divisão é inteira. Sem isso, fica vazia. Importar a planilha de lotes depois preenche as quantidades que ficaram vazias, pelas OPs desses lotes, quando todos os lotes dão o mesmo valor. Quantidade já cadastrada nunca é alterada.
+- A peça fica **a conferir** quando falta a quantidade por produto ou quando as OPs trazem dimensões ou tempos diferentes (diferença de tempo por peça a partir de 0,5 s) ou quantidades diferentes entre lotes. O aviso some quando o PCP marca "Conferido" no cadastro e salva.
 
 ## Requisitos do arquivo
 

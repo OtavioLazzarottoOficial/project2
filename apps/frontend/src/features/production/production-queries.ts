@@ -1,5 +1,6 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
-import { type PlanDayItem, productionApi } from './production-api'
+import { productKeys } from '../products/products-api'
+import { type NewOrderInput, type PlanDayItem, productionApi } from './production-api'
 
 export const productionKeys = {
   machines: ['machines'] as const,
@@ -138,6 +139,40 @@ export function usePlanOrderDays() {
   })
 }
 
+export function useCreateOrder() {
+  const invalidate = useInvalidateProduction()
+
+  return useMutation({
+    mutationFn: (input: NewOrderInput) => productionApi.createOrder(input),
+    meta: { skipErrorToast: true },
+    onSuccess: invalidate,
+  })
+}
+
+export function useDeleteOrder() {
+  const invalidate = useInvalidateProduction()
+
+  return useMutation({
+    mutationFn: (orderId: string) => productionApi.deleteOrder(orderId),
+    onSettled: invalidate,
+  })
+}
+
+export function useManualSequence() {
+  const invalidate = useInvalidateProduction()
+
+  return useMutation({
+    mutationFn: ({
+      machineId,
+      items,
+    }: {
+      machineId: string
+      items: Array<{ order_id: string; planned_date: string | null }>
+    }) => productionApi.manualSequence(machineId, items),
+    onSettled: invalidate,
+  })
+}
+
 export function useCorrectProduced() {
   const invalidate = useInvalidateProduction()
 
@@ -164,6 +199,8 @@ export function useImportOrders() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: productionKeys.machines })
       await queryClient.invalidateQueries({ queryKey: productionKeys.importedFiles })
+      // A importação completa o cadastro de produtos.
+      await queryClient.invalidateQueries({ queryKey: productKeys.all })
       await invalidate()
     },
   })

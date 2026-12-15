@@ -14,6 +14,10 @@ export class ProductionOrdersRepositoryInMemory implements ProductionOrdersRepos
     return this.items.filter((item) => numbers.includes(item.number));
   }
 
+  async findManyByLots(lots: string[]): Promise<ProductionOrder[]> {
+    return this.items.filter((item) => lots.includes(item.lot));
+  }
+
   async countByLot(): Promise<Map<string, { total: number; pending: number }>> {
     const counts = new Map<string, { total: number; pending: number }>();
 

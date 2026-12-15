@@ -57,6 +57,7 @@ Referência: `PO CNC Bacci Jet 798 (2).pdf` (mapa de 19/11/2026, período 01/11 
 - **RF-007** Operador vê a fila da sua máquina na ordem sequenciada, com status de atraso e de atividade anterior. PCP vê a fila de qualquer máquina. (RN-008, RN-009)
 - **RF-008** Operador aponta quantidade produzida numa OP da sua máquina. (RN-011, CA-006, CA-007)
 - **RF-009** Gerar o Mapa de Sequenciamento de uma máquina para um período de datas de entrega, com grupos por data, totais, resumo por data, por lote e para serraria, imprimível. (RN-012..RN-014, CA-008)
+- **RF-010** PCP cadastra, edita, desativa e exclui produtos (código único, nome) com as peças que os compõem: código, descrição, dimensões C x L x E (mm), quantidade por produto, bitola opcional, máquina, setup, tempo por peça e peças por ciclo. Uma peça que passa por duas máquinas tem uma linha por máquina; a mesma peça não se repete na mesma máquina. Base para, no futuro, montar o sequenciamento sem importar do ERP. (09/12/2026) A importação do sequenciamento cadastra automaticamente os produtos e peças que ainda não existem; peças sem quantidade por produto ou com dados divergentes ficam "a conferir" (12/12/2026).
 
 ## Regras de negócio
 

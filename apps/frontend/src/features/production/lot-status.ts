@@ -23,56 +23,56 @@ export const STATUS: Record<LotStatus, StatusMeta> = {
   late: {
     label: 'Atrasa na usinagem',
     icon: ClockAlertIcon,
-    tone: 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-400',
-    card: 'border-l-4 border-l-red-500 bg-red-50 ring-red-300 hover:bg-red-100/70 dark:bg-red-950/30 dark:ring-red-900 dark:hover:bg-red-950/50',
+    tone: 'bg-late-soft text-late-fg',
+    card: 'border-l-4 border-l-late',
   },
   overdue: {
     label: 'OPs com entrega vencida',
     icon: TriangleAlertIcon,
-    tone: 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-400',
-    card: 'border-l-4 border-l-red-500 bg-red-50 ring-red-300 hover:bg-red-100/70 dark:bg-red-950/30 dark:ring-red-900 dark:hover:bg-red-950/50',
+    tone: 'bg-late-soft text-late-fg',
+    card: 'border-l-4 border-l-late',
   },
   divergent: {
     label: 'Planilha "ok", mas há saldo',
     icon: CircleHelpIcon,
-    tone: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-400',
-    card: 'border-l-4 border-l-amber-500 bg-amber-50 ring-amber-300 hover:bg-amber-100/70 dark:bg-amber-950/30 dark:ring-amber-900 dark:hover:bg-amber-950/50',
+    tone: 'bg-warn-soft text-warn-fg',
+    card: 'border-l-4 border-l-warn',
   },
   on_time: {
     label: 'No prazo',
     icon: CalendarCheckIcon,
-    tone: 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-400',
-    card: 'border-l-4 border-l-sky-500 bg-sky-50 ring-sky-300 hover:bg-sky-100/70 dark:bg-sky-950/30 dark:ring-sky-900 dark:hover:bg-sky-950/50',
+    tone: 'bg-muted text-muted-foreground',
+    card: '',
   },
   confirmed: {
     label: 'Ok (confirmado pelo PCP)',
     icon: BadgeCheckIcon,
-    tone: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400',
-    card: 'border-l-4 border-l-emerald-500 bg-emerald-50 ring-emerald-300 hover:bg-emerald-100/70 dark:bg-emerald-950/30 dark:ring-emerald-900 dark:hover:bg-emerald-950/50',
+    tone: 'bg-ok-soft text-ok-fg',
+    card: '',
   },
   completed: {
     label: 'Usinado nas máquinas',
     icon: CheckCircle2Icon,
-    tone: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400',
-    card: 'border-l-4 border-l-emerald-500 bg-emerald-50 ring-emerald-300 hover:bg-emerald-100/70 dark:bg-emerald-950/30 dark:ring-emerald-900 dark:hover:bg-emerald-950/50',
+    tone: 'bg-ok-soft text-ok-fg',
+    card: '',
   },
   done: {
     label: 'Usinagem concluída',
     icon: CheckCircle2Icon,
-    tone: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400',
-    card: 'border-l-4 border-l-emerald-500 bg-emerald-50 ring-emerald-300 hover:bg-emerald-100/70 dark:bg-emerald-950/30 dark:ring-emerald-900 dark:hover:bg-emerald-950/50',
+    tone: 'bg-ok-soft text-ok-fg',
+    card: '',
   },
   no_orders: {
     label: 'OPs ainda não importadas',
     icon: CircleDashedIcon,
     tone: 'bg-muted text-muted-foreground',
-    card: 'hover:bg-muted/50',
+    card: '',
   },
   no_date: {
     label: 'Sem data Usi na planilha',
     icon: CircleDashedIcon,
     tone: 'bg-muted text-muted-foreground',
-    card: 'hover:bg-muted/50',
+    card: '',
   },
 }
 
@@ -87,6 +87,22 @@ export const STATUS_ORDER: LotStatus[] = [
   'confirmed',
   'done',
 ]
+
+/** Situações agrupadas para o resumo da conferência (e o filtro). */
+export const STATUS_GROUPS = [
+  { key: 'late', label: 'Atrasam', statuses: ['late', 'overdue'], tone: 'late' },
+  { key: 'warn', label: 'Atenção', statuses: ['divergent'], tone: 'warn' },
+  { key: 'on_time', label: 'No prazo', statuses: ['on_time'], tone: undefined },
+  { key: 'ok', label: 'Ok', statuses: ['done', 'completed', 'confirmed'], tone: 'ok' },
+  { key: 'other', label: 'Sem dados', statuses: ['no_orders', 'no_date'], tone: undefined },
+] as const satisfies ReadonlyArray<{
+  key: string
+  label: string
+  statuses: readonly LotStatus[]
+  tone: 'late' | 'warn' | 'ok' | undefined
+}>
+
+export type StatusGroupKey = (typeof STATUS_GROUPS)[number]['key']
 
 export const shortDate = (date: string) => formatCalendarDate(date).slice(0, 5)
 export const daysLabel = (days: number) => (days === 1 ? '1 dia' : `${days} dias`)

@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { CheckCircle2Icon, FileUpIcon, TriangleAlertIcon } from 'lucide-react'
 import { useId, useState } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -184,6 +185,19 @@ export function LotScheduleImport({ lines }: { lines: string[] }) {
                 {importSchedules.data.lots} lote(s) em {importSchedules.data.rows} linha(s) da
                 planilha.
               </p>
+              {importSchedules.data.products &&
+                importSchedules.data.products.components_filled > 0 && (
+                  <p className="mt-1">
+                    Quantidade por produto preenchida em{' '}
+                    {importSchedules.data.products.components_filled} peça(s) de{' '}
+                    {importSchedules.data.products.products_updated.length} produto(s).
+                    {importSchedules.data.products.components_still_missing > 0 &&
+                      ` ${importSchedules.data.products.components_still_missing} peça(s) continuam a conferir.`}{' '}
+                    <Link to="/produtos" className="font-medium underline underline-offset-4">
+                      Ver produtos
+                    </Link>
+                  </p>
+                )}
               {importSchedules.data.warnings.length > 0 && (
                 <ul className="mt-2 list-disc pl-5 text-xs">
                   {importSchedules.data.warnings.map((warning) => (

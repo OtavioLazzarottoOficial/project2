@@ -16,11 +16,15 @@ import { type DayTotals, groupDaysByWeek, groupQueueByDay } from '../group-queue
 import type { QueueOrder } from '../production-api'
 import { useMoveOrder } from '../production-queries'
 import { PositionControls } from './position-controls'
-import { TransferOrderMenu, TransferredBadge } from './transfer-order-menu'
+import { OwnTimesBadge } from './edit-times-dialog'
+import { RowActionsMenu } from './row-actions-menu'
+import { TransferredBadge } from './transfer-order-menu'
 import { LateBadge, PreviousActivityBadge } from './status-badges'
 
 interface QueueTableProps {
   orders: QueueOrder[]
+  /** Hoje na fábrica (para escolher outro dia da OP). */
+  referenceDate: string
   onRegister: (order: QueueOrder) => void
 }
 
@@ -50,7 +54,7 @@ const NUM = 'text-right tabular-nums'
  * Fila do PCP agrupada por data de entrega como o PDF do ERP, mantendo a
  * ordem de execução, a reordenação manual (RF-006) e o apontamento.
  */
-export function QueueTable({ orders, onRegister }: QueueTableProps) {
+export function QueueTable({ orders, referenceDate, onRegister }: QueueTableProps) {
   const move = useMoveOrder()
   const weeks = groupDaysByWeek(groupQueueByDay(orders))
 
@@ -109,9 +113,7 @@ export function QueueTable({ orders, onRegister }: QueueTableProps) {
                     return (
                       <TableRow
                         key={order.id}
-                        className={cn(
-                          order.late && 'bg-red-50 hover:bg-red-100/70 dark:bg-red-950/30',
-                        )}
+                        className={cn(order.late && 'bg-late-soft hover:bg-late-soft/60')}
                       >
                         <TableCell>
                           <PositionControls
@@ -132,6 +134,7 @@ export function QueueTable({ orders, onRegister }: QueueTableProps) {
                           <div className="flex flex-col items-start gap-1">
                             {order.number}
                             <TransferredBadge order={order} />
+                            <OwnTimesBadge order={order} />
                           </div>
                         </TableCell>
                         <TableCell className="max-w-56 truncate" title={order.component}>
@@ -175,11 +178,15 @@ export function QueueTable({ orders, onRegister }: QueueTableProps) {
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-1.5">
-                            <TransferOrderMenu order={order} />
                             <Button size="sm" variant="outline" onClick={() => onRegister(order)}>
                               <ClipboardCheckIcon aria-hidden />
                               Apontar
                             </Button>
+                            <RowActionsMenu
+                              order={order}
+                              currentDate={order.planned_date ?? order.due_date}
+                              referenceDate={referenceDate}
+                            />
                           </div>
                         </TableCell>
                       </TableRow>

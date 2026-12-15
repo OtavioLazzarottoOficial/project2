@@ -140,7 +140,7 @@ export function ImportedFilesCard() {
           </DialogHeader>
 
           {confirming && confirming.orders_with_production > 0 && (
-            <p className="flex gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+            <p className="flex gap-2 rounded-md border border-warn-border bg-warn-soft p-3 text-sm text-warn-fg">
               <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
               {qty(confirming.orders_with_production)} OP(s) já têm produção registrada (
               {qty(confirming.produced_qty)} peças). Os apontamentos delas também serão apagados.

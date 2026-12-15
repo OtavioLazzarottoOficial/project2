@@ -24,6 +24,16 @@ export class PrismaProductionOrdersRepository implements ProductionOrdersReposit
     return raws.map((raw) => PrismaProductionOrderMapper.toDomain(raw));
   }
 
+  async findManyByLots(lots: string[]): Promise<ProductionOrder[]> {
+    if (lots.length === 0) return [];
+
+    const raws = await this.prisma.productionOrder.findMany({
+      where: { lot: { in: lots } },
+    });
+
+    return raws.map((raw) => PrismaProductionOrderMapper.toDomain(raw));
+  }
+
   async findPendingByMachine(machine_id: string): Promise<ProductionOrder[]> {
     const raws = await this.prisma.productionOrder.findMany({
       where: {

@@ -33,10 +33,13 @@ import { dayOrderRequest, moveItem, sequenceRows } from '../day-sequence'
 import { daysBetween, daysLabel } from '../drag-orders'
 import { useReorderQueue } from '../production-queries'
 import { DaySequenceButton } from './day-sequence-dialog'
+import { DayNotesButton } from './day-notes-panel'
 import { MoveDayButton } from './move-day-dialog'
-import { PlanDayButton, PlannedDayBadges } from './plan-day-dialog'
+import { PlannedDayBadges } from './plan-day-dialog'
 import { PositionControls } from './position-controls'
-import { TransferOrderMenu, TransferredBadge } from './transfer-order-menu'
+import { OwnTimesBadge } from './edit-times-dialog'
+import { RowActionsMenu } from './row-actions-menu'
+import { TransferredBadge } from './transfer-order-menu'
 
 interface DailyPlanTableProps {
   orders: QueueOrder[]
@@ -45,6 +48,8 @@ interface DailyPlanTableProps {
   capacity: FactoryCapacity
   /** Distribuição da fila: pela entrega (padrão, como o PDF) ou dia cheio. */
   mode?: PlanMode
+  /** Máquina da fila (para as observações dos dias). */
+  machineId?: string
   onRegister: (order: QueueOrder) => void
 }
 
@@ -75,6 +80,7 @@ export function DailyPlanTable({
   referenceDate,
   capacity,
   mode = 'entrega',
+  machineId,
   onRegister,
 }: DailyPlanTableProps) {
   const lateDays = buildLateDays(orders, referenceDate)
@@ -109,9 +115,9 @@ export function DailyPlanTable({
         <TableBody>
           {lateDays.length > 0 && (
             <>
-              <TableRow className="bg-red-100 hover:bg-red-100 dark:bg-red-950/50">
+              <TableRow className="bg-late-soft hover:bg-late-soft/60">
                 <TableCell colSpan={COLUMNS.length} className="py-2">
-                  <span className="flex items-center gap-2 font-semibold text-red-700 dark:text-red-400">
+                  <span className="flex items-center gap-2 font-semibold text-late-fg">
                     <TriangleAlertIcon className="size-4" aria-hidden />
                     Atrasados: sequenciamento pendente de dias que já passaram
                   </span>
@@ -123,6 +129,7 @@ export function DailyPlanTable({
                   day={day}
                   referenceDate={referenceDate}
                   mode={mode}
+                  machineId={machineId}
                   onRegister={onRegister}
                 />
               ))}
@@ -137,6 +144,7 @@ export function DailyPlanTable({
                   day={day}
                   referenceDate={referenceDate}
                   mode={mode}
+                  machineId={machineId}
                   onRegister={onRegister}
                 />
               ))}
@@ -204,12 +212,14 @@ function PlanDayRows({
   day,
   referenceDate,
   mode,
+  machineId,
   onRegister,
   showDayHeader = true,
 }: {
   day: PlanDayView | LateDayView
   referenceDate: string
   mode: PlanMode
+  machineId?: string
   onRegister: (order: QueueOrder) => void
   showDayHeader?: boolean
 }) {
@@ -237,10 +247,10 @@ function PlanDayRows({
   return (
     <>
       {showDayHeader && daysLate !== null && (
-        <TableRow className="bg-red-50 hover:bg-red-50 dark:bg-red-950/30">
+        <TableRow className="bg-late-soft hover:bg-late-soft/60">
           <TableCell colSpan={COLUMNS.length} className="py-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-red-700 dark:text-red-400">
+              <span className="font-semibold text-late-fg">
                 {weekdayName(day.date)}, {formatCalendarDate(day.date)}
               </span>
               <Badge variant="destructive">
@@ -251,6 +261,13 @@ function PlanDayRows({
               </span>
               <DaySequenceButton day={day} isLateDay referenceDate={referenceDate} mode={mode} />
               <MoveDayButton day={day} referenceDate={referenceDate} isLateDay />
+              {machineId && (
+                <DayNotesButton
+                  machineId={machineId}
+                  date={day.date}
+                  orders={[...new Map(day.rows.map((row) => [row.order.id, row.order])).values()]}
+                />
+              )}
               <span className="ml-auto flex items-center gap-2 text-xs">
                 <span className="tabular-nums text-muted-foreground">
                   {hours(day.totals.used_seconds)} de produção pendente
@@ -279,6 +296,13 @@ function PlanDayRows({
                 mode={mode}
               />
               <MoveDayButton day={day} referenceDate={referenceDate} isLateDay={false} />
+              {machineId && (
+                <DayNotesButton
+                  machineId={machineId}
+                  date={day.date}
+                  orders={[...new Map(day.rows.map((row) => [row.order.id, row.order])).values()]}
+                />
+              )}
               <span className="ml-auto flex items-center gap-2 text-xs">
                 <span className="tabular-nums text-muted-foreground">
                   {hours(day.totals.used_seconds)} de {hours(day.totals.capacity_seconds)} ({load}%)
@@ -306,7 +330,7 @@ function PlanDayRows({
         return (
           <TableRow
             key={`${order.id}-${day.date}`}
-            className={cn(row.late_finish && 'bg-red-50 hover:bg-red-100/70 dark:bg-red-950/30')}
+            className={cn(row.late_finish && 'bg-late-soft hover:bg-late-soft/60')}
           >
             <TableCell>
               {dayPosition.has(order.id) && row.starts ? (
@@ -352,6 +376,7 @@ function PlanDayRows({
               <div className="flex flex-col items-start gap-1">
                 {order.number}
                 <TransferredBadge order={order} />
+                <OwnTimesBadge order={order} />
               </div>
             </TableCell>
             <TableCell className="max-w-56 truncate" title={order.component}>
@@ -365,7 +390,7 @@ function PlanDayRows({
                     <span className="text-xs text-muted-foreground">Devia sair</span>
                     <span className="font-medium">{formatCalendarDate(order.due_date)}</span>
                     <span
-                      className="rounded-md bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-700 tabular-nums dark:bg-red-950/60 dark:text-red-300"
+                      className="rounded-md bg-late-soft px-1.5 py-0.5 text-xs font-medium text-late-fg tabular-nums"
                       title={
                         isLateDay
                           ? `Entrega ${formatCalendarDate(order.due_date)}; ainda pendente hoje.`
@@ -381,9 +406,7 @@ function PlanDayRows({
                 )}
                 <PlannedDayBadges order={order} />
                 {lateBy <= 0 && row.late_finish && row.finishes && (
-                  <span className="text-xs font-medium text-red-600 dark:text-red-400">
-                    Termina após a entrega
-                  </span>
+                  <span className="text-xs font-medium text-late-fg">Termina após a entrega</span>
                 )}
               </div>
             </TableCell>
@@ -410,12 +433,15 @@ function PlanDayRows({
             <TableCell className={NUM}>{formatClock(row.production_seconds)}</TableCell>
             <TableCell className="text-right">
               <div className="flex justify-end gap-1.5">
-                <PlanDayButton order={order} currentDate={day.date} referenceDate={referenceDate} />
-                <TransferOrderMenu order={order} />
                 <Button size="sm" variant="outline" onClick={() => onRegister(order)}>
                   <ClipboardCheckIcon aria-hidden />
                   Apontar
                 </Button>
+                <RowActionsMenu
+                  order={order}
+                  currentDate={day.date}
+                  referenceDate={referenceDate}
+                />
               </div>
             </TableCell>
           </TableRow>
@@ -446,7 +472,7 @@ function PlanTotalsRow({
     <TableRow
       className={cn(
         variant === 'late'
-          ? 'border-b-4 bg-red-100 hover:bg-red-100 dark:bg-red-950/50'
+          ? 'border-b-4 bg-late-soft hover:bg-late-soft/60'
           : week
             ? 'border-b-4 bg-primary/10 hover:bg-primary/10'
             : 'border-b-2 bg-muted/30 hover:bg-muted/30',

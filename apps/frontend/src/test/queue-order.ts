@@ -13,6 +13,8 @@ export function makeQueueOrder(
     original_machine_id: null,
     planned_date: null,
     on_hold: false,
+    times_overridden: false,
+    manual: false,
     product: 'Produto',
     schedule_date: '2026-11-01',
     lot: '1',

@@ -229,7 +229,7 @@ function MoveDayDialog({
                     <TableCell className="font-mono text-xs">
                       {order.number}
                       {order.planned_date && (
-                        <span className="ml-1 font-sans text-[10px] text-violet-700 dark:text-violet-300">
+                        <span className="ml-1 font-sans text-[10px] text-primary">
                           (dia {short(order.planned_date)})
                         </span>
                       )}
@@ -247,13 +247,9 @@ function MoveDayDialog({
                     </TableCell>
                     <TableCell className="text-xs">
                       {warnings.some((warning) => warning.tone === 'danger') ? (
-                        <span className="font-medium text-red-700 dark:text-red-400">
-                          Passa do prazo do lote
-                        </span>
+                        <span className="font-medium text-late-fg">Passa do prazo do lote</span>
                       ) : warnings.some((warning) => warning.tone === 'warning') ? (
-                        <span className="text-amber-700 dark:text-amber-400">
-                          Depois da entrega
-                        </span>
+                        <span className="text-warn-fg">Depois da entrega</span>
                       ) : null}
                     </TableCell>
                   </TableRow>
@@ -276,14 +272,14 @@ function MoveDayDialog({
             </p>
           ))}
           {pastLot.length > 0 && (
-            <p className="flex gap-2 rounded-md bg-red-50 p-2 text-red-700 dark:bg-red-950/40 dark:text-red-400">
+            <p className="flex gap-2 rounded-md bg-late-soft p-2 text-late-fg">
               <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
               {pastLot.length} OP(s) passam do prazo de usinagem do lote na conferência de lotes
               (lotes {[...new Set(pastLot.map((row) => row.order.lot))].join(', ')}).
             </p>
           )}
           {pastDue.length > 0 && (
-            <p className="flex gap-2 rounded-md bg-amber-50 p-2 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+            <p className="flex gap-2 rounded-md bg-warn-soft p-2 text-warn-fg">
               <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
               {pastDue.length} OP(s) ficam depois da data de entrega.
             </p>

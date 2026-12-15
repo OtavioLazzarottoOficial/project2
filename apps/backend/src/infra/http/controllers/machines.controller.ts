@@ -16,6 +16,7 @@ import { FetchMachineQueueUseCase } from '../../../domain/production/application
 import { FetchSequencingMapUseCase } from '../../../domain/production/application/usecases/fetch-sequencing-map-usecase.ts';
 import { ListMachinesUseCase } from '../../../domain/production/application/usecases/list-machines-usecase.ts';
 import { RenameMachineUseCase } from '../../../domain/production/application/usecases/rename-machine-usecase.ts';
+import { ManualSequenceUseCase } from '../../../domain/production/application/usecases/manual-sequence-usecase.ts';
 import { ReorderMachineQueueUseCase } from '../../../domain/production/application/usecases/reorder-machine-queue-usecase.ts';
 import { SequenceMachineOrdersUseCase } from '../../../domain/production/application/usecases/sequence-machine-orders-usecase.ts';
 import { CurrentUser } from '../../auth/current-user-decorator.ts';
@@ -46,6 +47,21 @@ const queueOrderBodySchema = z.object({
 
 type MachineBody = z.infer<typeof machineBodySchema>;
 type QueueOrderBody = z.infer<typeof queueOrderBodySchema>;
+
+const manualSequenceBodySchema = z.object({
+  items: z
+    .array(
+      z.object({
+        order_id: z.uuid(),
+        /** "AAAA-MM-DD"; null = automático (pela entrega). */
+        planned_date: z.iso.date().nullable(),
+      }),
+    )
+    .min(1)
+    .max(1000),
+});
+
+type ManualSequenceBody = z.infer<typeof manualSequenceBodySchema>;
 type MapQuery = z.infer<typeof mapQuerySchema>;
 
 @Controller('machines')
@@ -57,6 +73,7 @@ export class MachinesController {
     private readonly fetchQueue: FetchMachineQueueUseCase,
     private readonly sequenceOrders: SequenceMachineOrdersUseCase,
     private readonly reorderQueue: ReorderMachineQueueUseCase,
+    private readonly manualSequence: ManualSequenceUseCase,
     private readonly fetchMap: FetchSequencingMapUseCase,
     @Inject(EnvService) private readonly env: EnvService,
   ) {}
@@ -183,6 +200,20 @@ export class MachinesController {
         this.today(),
       ),
     };
+  }
+
+  /** Sequenciamento digitado na mão: ordem da fila inteira e dia de cada OP. */
+  @Put(':id/queue/manual')
+  @Roles('PCP')
+  async manual(
+    @Param('id', new ZodValidationPipe(idParamSchema)) id: string,
+    @Body(new ZodValidationPipe(manualSequenceBodySchema)) body: ManualSequenceBody,
+  ) {
+    const result = await this.manualSequence.execute({ machine_id: id, items: body.items });
+
+    if (result.isLeft()) throw toHttpException(result.value);
+
+    return { saved: result.value.orders.length };
   }
 
   @Get(':id/map')

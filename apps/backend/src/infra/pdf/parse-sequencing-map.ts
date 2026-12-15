@@ -38,9 +38,15 @@ const ROW = new RegExp(
   'iy',
 );
 
-/** Cabeçalho do grupo: nome da máquina na linha anterior a "Data Entrega". */
+/**
+ * Cabeçalho do grupo: nome da máquina na linha anterior a "Data Entrega",
+ * seguido da unidade das colunas Nec/Rea/Sal ("QNT" = peças, "LINEAR" = metros).
+ */
 const GROUP =
-  /^[ \t]*(?<machine>\S[^\n]*?)[ \t]*\n\s*Data\s+Entrega\s*(?<due>\d{2}\/\d{2}\/\d{4})/gm;
+  /^[ \t]*(?<machine>\S[^\n]*?)[ \t]*\n\s*Data\s+Entrega\s*(?<due>\d{2}\/\d{2}\/\d{4})(?:[ \t]+(?<unit>[A-Za-z]+))?/gm;
+
+/** Unidade em que Nec, Rea e Sal já vêm em peças. */
+const PIECE_UNIT = 'QNT';
 
 /**
  * Textos depois dos quais começa a célula de produto de uma OP: o fim do
@@ -139,6 +145,46 @@ function exactPieceTime(
   return normalizeClock(displayed);
 }
 
+function parseNumber(text: string) {
+  return Number(text.replace(/\./g, '').replace(',', '.'));
+}
+
+/**
+ * Quantidades em peças. Em máquinas que não medem em peças (ex.: "LINEAR"),
+ * Nec, Rea e Sal vêm em metros e as peças da OP estão em "Qtd Pendente"
+ * (é sobre ela que o ERP calcula o T. Produção). O realizado é convertido
+ * pela medida de cada peça (Nec ÷ Qtd Pendente).
+ */
+function pieceQuantities(
+  groups: Record<string, string>,
+  unit: string | null,
+): { nec: string; rea: string; sal: string } {
+  const asIs = { nec: groups.nec, rea: groups.rea, sal: groups.sal };
+
+  if (!unit || unit.toUpperCase() === PIECE_UNIT) {
+    return asIs;
+  }
+
+  const pieces = parseNumber(groups.qtd_pendente);
+  const measure = parseNumber(groups.nec);
+  const produced = parseNumber(groups.rea);
+
+  if (!(pieces > 0) || !Number.isInteger(pieces) || !(measure > 0)) {
+    return asIs;
+  }
+
+  const producedPieces = Math.min(
+    pieces,
+    Math.max(0, Math.round((produced * pieces) / measure)),
+  );
+
+  return {
+    nec: String(pieces),
+    rea: String(producedPieces),
+    sal: String(pieces - producedPieces),
+  };
+}
+
 function tokenize(page: string): Token[] {
   const tokens: Token[] = [];
 
@@ -189,6 +235,7 @@ export function parseSequencingMap(
   const errors: ImportRowError[] = [];
   let machine: string | null = null;
   let dueDate: string | null = null;
+  let unit: string | null = null;
   let line = firstLine;
 
   pages.forEach((page, pageIndex) => {
@@ -202,6 +249,7 @@ export function parseSequencingMap(
       if (token.kind === 'group') {
         machine = collapse(token.match.groups?.machine ?? '');
         dueDate = token.match.groups?.due ?? null;
+        unit = token.match.groups?.unit ?? null;
         productStart = token.end;
 
         continue;
@@ -244,6 +292,8 @@ export function parseSequencingMap(
         continue;
       }
 
+      const quantities = pieceQuantities(groups, unit);
+
       rows.push({
         line,
         source,
@@ -257,12 +307,16 @@ export function parseSequencingMap(
           dimensoes: collapse(groups.dimensoes),
           m2: groups.m2,
           data_entrega: dueDate,
-          nec: groups.nec,
-          rea: groups.rea,
+          nec: quantities.nec,
+          rea: quantities.rea,
           atv_anterior: groups.atv_anterior,
           pc_ciclo: groups.pc_ciclo,
           t_setup: normalizeClock(groups.t_setup),
-          t_peca: exactPieceTime(groups.t_peca, groups.t_producao, groups.sal),
+          t_peca: exactPieceTime(
+            groups.t_peca,
+            groups.t_producao,
+            quantities.sal,
+          ),
         },
       });
       line++;

@@ -265,4 +265,44 @@ describe('ProductionOrder', () => {
     order.planFor(null);
     expect(order.on_hold).toBe(false);
   });
+
+  it('reimportação mantém os tempos ajustados pelo PCP', () => {
+    const order = makeProductionOrder({
+      setup_seconds: 100,
+      piece_seconds: 10,
+    });
+
+    expect(
+      order
+        .updateTimes({
+          setup_seconds: 300,
+          piece_seconds: 7.5,
+          pieces_per_cycle: 2,
+        })
+        .isRight(),
+    ).toBe(true);
+
+    const planning = {
+      machine_id: order.machine_id,
+      product: order.product,
+      schedule_date: order.schedule_date,
+      lot: order.lot,
+      component: order.component,
+      dimensions: order.dimensions,
+      gauge: order.gauge,
+      informed_area_m2: null,
+      due_date: '2026-12-01',
+      required_qty: order.required_qty,
+      previous_activity_qty: 0,
+      pieces_per_cycle: 1,
+      setup_seconds: 100,
+      piece_seconds: 10,
+    };
+
+    expect(order.updatePlanning(planning, 0).isRight()).toBe(true);
+    expect(order.setup_seconds).toBe(300);
+    expect(order.piece_seconds).toBe(7.5);
+    expect(order.pieces_per_cycle).toBe(2);
+    expect(order.due_date).toBe('2026-12-01');
+  });
 });

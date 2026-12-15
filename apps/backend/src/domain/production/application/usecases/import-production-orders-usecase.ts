@@ -52,6 +52,8 @@ export type ImportProductionOrdersUseCaseResponse = Either<
     updated: number;
     machines_created: string[];
     imported_files: ImportedFile[];
+    /** OPs gravadas (novas e atualizadas), para o cadastro de produtos. */
+    orders: ProductionOrder[];
   }
 >;
 
@@ -403,6 +405,7 @@ export class ImportProductionOrdersUseCase {
       updated,
       machines_created: newMachines.map((machine) => machine.name),
       imported_files: savedFiles,
+      orders: toSave,
     });
   }
 

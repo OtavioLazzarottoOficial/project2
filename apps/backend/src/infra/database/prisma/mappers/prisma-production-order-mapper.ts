@@ -53,6 +53,7 @@ export class PrismaProductionOrderMapper {
           ? calendarDateToDomain(raw.planned_date)
           : null,
         on_hold: raw.on_hold,
+        times_overridden: raw.times_overridden,
         created_at: raw.created_at,
         updated_at: raw.updated_at,
       },
@@ -94,6 +95,7 @@ export class PrismaProductionOrderMapper {
         ? calendarDateToPrisma(order.planned_date)
         : null,
       on_hold: order.on_hold,
+      times_overridden: order.times_overridden,
       created_at: order.created_at,
       updated_at: order.updated_at,
     };

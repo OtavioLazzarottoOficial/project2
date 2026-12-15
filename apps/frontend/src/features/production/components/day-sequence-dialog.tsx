@@ -174,7 +174,7 @@ function DaySequenceDialog({
             </p>
           )}
           {repeated && (
-            <p className="text-xs text-amber-700 dark:text-amber-400">
+            <p className="text-xs text-warn-fg">
               Há números repetidos: entre elas vale a ordem atual.
             </p>
           )}

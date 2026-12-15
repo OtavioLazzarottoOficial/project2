@@ -4,11 +4,13 @@ import {
   Get,
   HttpCode,
   Inject,
+  Logger,
   Post,
   Put,
 } from '@nestjs/common';
 import z from 'zod';
 import { ConfirmLotUseCase } from '../../../domain/production/application/usecases/confirm-lot-usecase.ts';
+import { FillProductQuantitiesUseCase } from '../../../domain/production/application/usecases/fill-product-quantities-usecase.ts';
 import { ImportLotSchedulesUseCase } from '../../../domain/production/application/usecases/import-lot-schedules-usecase.ts';
 import { ListLotSchedulesUseCase } from '../../../domain/production/application/usecases/list-lot-schedules-usecase.ts';
 import { SECTORS } from '../../../domain/production/enterprise/lot-schedule.ts';
@@ -41,10 +43,13 @@ type ConfirmationBody = z.infer<typeof confirmationBodySchema>;
 
 @Controller('lot-schedules')
 export class LotSchedulesController {
+  private readonly logger = new Logger(LotSchedulesController.name);
+
   constructor(
     private readonly importSchedules: ImportLotSchedulesUseCase,
     private readonly listSchedules: ListLotSchedulesUseCase,
     private readonly confirmLot: ConfirmLotUseCase,
+    private readonly fillQuantities: FillProductQuantitiesUseCase,
     @Inject(EnvService) private readonly env: EnvService,
   ) {}
 
@@ -119,6 +124,24 @@ export class LotSchedulesController {
       throw toHttpException(result.value);
     }
 
-    return { ...result.value, warnings: parsed.warnings };
+    return {
+      ...result.value,
+      warnings: parsed.warnings,
+      products: await this.fillProductQuantities(),
+    };
+  }
+
+  /**
+   * Completa a quantidade por produto das peças cadastradas pela importação
+   * do sequenciamento. A planilha já está gravada: uma falha aqui não a desfaz.
+   */
+  private async fillProductQuantities() {
+    try {
+      return (await this.fillQuantities.execute()).value;
+    } catch (error) {
+      this.logger.error('Falha ao preencher as quantidades por produto', error);
+
+      return null;
+    }
   }
 }

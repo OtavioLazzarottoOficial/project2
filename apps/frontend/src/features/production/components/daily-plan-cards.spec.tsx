@@ -46,6 +46,10 @@ describe('DailyPlanCards', () => {
 
     const late = screen.getByRole('region', { name: 'Sequenciamento atrasado' })
 
+    // Faixa compacta: os dias atrasados só aparecem ao abrir.
+    expect(within(late).getByText('1 OP(s) atrasada(s)')).toBeInTheDocument()
+    expect(within(late).queryByText('7 dias de atraso')).not.toBeInTheDocument()
+    fireEvent.click(within(late).getByRole('button', { name: /Ver dias/ }))
     expect(within(late).getByText('7 dias de atraso')).toBeInTheDocument()
 
     fireEvent.click(
@@ -84,12 +88,13 @@ describe('DailyPlanCards', () => {
       </QueryClientProvider>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Encaixar atrasados nas horas livres' }))
+    fireEvent.click(screen.getByRole('button', { name: /Simular encaixe/ }))
 
     const late = screen.getByRole('region', { name: 'Sequenciamento atrasado' })
 
-    expect(within(late).getByText(/Encaixe: 30\/11/)).toBeInTheDocument()
-    expect(screen.getByText(/de atrasados \(1 OP\)/)).toBeInTheDocument()
+    expect(within(late).getByText('Encaixe: 1 de 1 OP(s)')).toBeInTheDocument()
+    // O card do dia mostra a OP atrasada encaixada nele.
+    expect(screen.getByText(/1 atrasada\(s\)/)).toBeInTheDocument()
 
     fireEvent.click(
       screen.getByRole('button', { name: 'Ver sequenciamento de Segunda-feira, 30/11/2026' }),

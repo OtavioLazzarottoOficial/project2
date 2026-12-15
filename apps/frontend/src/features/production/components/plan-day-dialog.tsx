@@ -1,5 +1,5 @@
 import { formatCalendarDate } from '@repo/shared/format'
-import { CalendarClockIcon, CalendarDaysIcon, TriangleAlertIcon } from 'lucide-react'
+import { CalendarClockIcon, TriangleAlertIcon } from 'lucide-react'
 import { useId, useState } from 'react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
@@ -28,47 +28,8 @@ function useLotDeadline(lot: string) {
   return useLotDeadlines().get(lot) ?? null
 }
 
-/**
- * Botão "Dia": escolhe em que dia a OP será feita (ajuste manual do PCP),
- * mesmo fora da entrega ou do prazo do lote, com aviso.
- */
-export function PlanDayButton({
-  order,
-  currentDate,
-  referenceDate,
-}: {
-  order: ProductionOrder
-  /** Dia em que a OP está hoje no plano. */
-  currentDate: string
-  referenceDate: string
-}) {
-  const [open, setOpen] = useState(false)
-
-  return (
-    <>
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() => setOpen(true)}
-        aria-label={`Mudar o dia da OP ${order.number}`}
-        title="Fazer em outro dia"
-      >
-        <CalendarDaysIcon aria-hidden />
-        Dia
-      </Button>
-      {open && (
-        <PlanDayDialog
-          order={order}
-          currentDate={currentDate}
-          referenceDate={referenceDate}
-          onClose={() => setOpen(false)}
-        />
-      )}
-    </>
-  )
-}
-
-function PlanDayDialog({
+/** Escolhe em que dia a OP será feita (ajuste manual do PCP), com aviso de prazo. */
+export function PlanDayDialog({
   order,
   currentDate,
   referenceDate,
@@ -152,8 +113,8 @@ function PlanDayDialog({
                   key={warning.text}
                   className={
                     warning.tone === 'warning'
-                      ? 'flex gap-2 rounded-md bg-amber-50 p-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
-                      : 'flex gap-2 rounded-md bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-400'
+                      ? 'flex gap-2 rounded-md bg-warn-soft p-2 text-sm text-warn-fg'
+                      : 'flex gap-2 rounded-md bg-late-soft p-2 text-sm text-late-fg'
                   }
                 >
                   <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -213,7 +174,7 @@ export function PlannedDayBadges({ order }: { order: ProductionOrder }) {
     <>
       <Badge
         variant="outline"
-        className="gap-1 border-violet-300 text-violet-800 dark:border-violet-800 dark:text-violet-300"
+        className="gap-1 border-primary/40 text-primary"
         title="Dia escolhido manualmente pelo PCP. Reimportar não altera; use “Dia” → “Voltar ao automático” para desfazer."
       >
         <CalendarClockIcon className="size-3" aria-hidden />

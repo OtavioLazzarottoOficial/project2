@@ -97,12 +97,13 @@ export function ReorganizePanel({
         hold(getDraggedOrders(event))
       }}
       className={cn(
-        'flex flex-col gap-3 rounded-xl border-2 border-dashed border-violet-300 bg-violet-50/50 p-4 transition-colors dark:border-violet-900 dark:bg-violet-950/20',
-        dragOver && 'border-violet-500 bg-violet-100/70 dark:bg-violet-950/50',
+        'flex flex-col gap-3 rounded-xl border border-dashed border-primary/40 transition-colors',
+        held.length ? 'bg-primary/5 p-4' : 'px-4 py-2',
+        dragOver && 'border-primary/40 bg-primary/10',
       )}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-violet-800 dark:text-violet-300">
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-primary">
           <InboxIcon className="size-4" aria-hidden />
           Para reorganizar
         </h2>
@@ -129,14 +130,14 @@ export function ReorganizePanel({
                   onDragStart={(event) => setDraggedOrders(event, ids)}
                   className={cn(
                     'flex cursor-grab flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-background px-2 py-1.5 text-xs active:cursor-grabbing',
-                    checked && 'ring-2 ring-violet-400',
+                    checked && 'ring-2 ring-primary/50',
                   )}
                   title="Arraste para um dia da semana"
                 >
                   <GripVerticalIcon className="size-4 text-muted-foreground" aria-hidden />
                   <input
                     type="checkbox"
-                    className="size-4 accent-violet-600"
+                    className="size-4 accent-primary"
                     checked={checked}
                     onChange={() => toggle(order.id)}
                     aria-label={`Marcar OP ${order.number}`}
@@ -149,7 +150,7 @@ export function ReorganizePanel({
                   <span className="tabular-nums">
                     Entrega {short(order.due_date)}
                     {late > 0 && (
-                      <span className="ml-1 font-medium text-red-600 dark:text-red-400">
+                      <span className="ml-1 font-medium text-late-fg">
                         ({daysLabel(late)} de atraso)
                       </span>
                     )}

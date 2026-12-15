@@ -55,6 +55,8 @@ export interface ProductionOrderProps extends ProductionOrderPlanning {
    * até ganhar um dia. Reimportar não altera.
    */
   on_hold: boolean;
+  /** Tempos ajustados pelo PCP: reimportar não sobrescreve. */
+  times_overridden: boolean;
   created_at: Date;
   updated_at: Date | null;
 }
@@ -68,6 +70,7 @@ type ValidatedFields = Omit<
   | 'original_machine_id'
   | 'planned_date'
   | 'on_hold'
+  | 'times_overridden'
 >;
 
 /** Ordem de produção de um componente para um lote, executada numa máquina. */
@@ -166,6 +169,29 @@ export class ProductionOrder extends AggregateRoot<ProductionOrderProps> {
 
   get on_hold() {
     return this.props.on_hold;
+  }
+
+  get times_overridden() {
+    return this.props.times_overridden;
+  }
+
+  /**
+   * Tempos ajustados pelo PCP (ex.: cronometrados). Passam a valer no
+   * sequenciamento e não são sobrescritos pela reimportação.
+   */
+  updateTimes(times: {
+    setup_seconds: number;
+    piece_seconds: number;
+    pieces_per_cycle: number;
+  }): Either<InvalidProductionOrderError, null> {
+    const validation = ProductionOrder.validate({ ...this.props, ...times });
+
+    if (validation.isLeft()) return validation;
+
+    Object.assign(this.props, times, { times_overridden: true });
+    this.touch();
+
+    return right(null);
   }
 
   /**
@@ -384,9 +410,18 @@ export class ProductionOrder extends AggregateRoot<ProductionOrderProps> {
       this.props.original_machine_id !== null &&
       !erp_machine_id.equals(this.props.machine_id);
 
-    const planning = keepTransfer
+    const transferred = keepTransfer
       ? { ...erp_planning, machine_id: this.props.machine_id }
       : erp_planning;
+    // Tempos ajustados pelo PCP continuam valendo.
+    const planning = this.props.times_overridden
+      ? {
+          ...transferred,
+          setup_seconds: this.props.setup_seconds,
+          piece_seconds: this.props.piece_seconds,
+          pieces_per_cycle: this.props.pieces_per_cycle,
+        }
+      : transferred;
 
     const candidate = { ...this.props, ...planning, produced_qty };
     const validation = ProductionOrder.validate(candidate);
@@ -435,6 +470,7 @@ export class ProductionOrder extends AggregateRoot<ProductionOrderProps> {
       | 'original_machine_id'
       | 'planned_date'
       | 'on_hold'
+      | 'times_overridden'
     >,
     id?: UniqueEntityID,
   ): Either<InvalidProductionOrderError, ProductionOrder> {
@@ -452,6 +488,7 @@ export class ProductionOrder extends AggregateRoot<ProductionOrderProps> {
       original_machine_id: props.original_machine_id ?? null,
       planned_date: props.planned_date ?? null,
       on_hold: props.on_hold ?? false,
+      times_overridden: props.times_overridden ?? false,
       created_at: new Date(props.created_at ?? new Date()),
       updated_at: props.updated_at ? new Date(props.updated_at) : null,
     };
